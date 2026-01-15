@@ -1,0 +1,33 @@
+# Auspex Platform Interface Configuration File
+# This YAML file provides configuration for the Auspex Platform Interface extension
+# Settings here will override the default values in extension.toml
+
+# AirSim and PX4 Configuration
+airsim_settings: "~/Documents/AirSim/settings.json"
+px4_dir: "~/Documents/installs/PX4-Autopilot"
+enable_ros2: false
+publish_graphical_sensors: true
+auto_spawn_on_play: false
+
+# Default Scene Configuration
+default_scene:
+  ground_plane: true
+  ground_plane_size: 400.0  # size in meters (square plane)
+  ground_plane_color: [0.1, 0.4, 0.8]  # RGB color for visibility
+  physics_enabled: true
+  lighting:
+    intensity: 100000
+    radius: 2
+    position: [6.5, 0, 12]  # [x, y, z] position for the light
+
+# UI Settings
+ui_settings:
+  show_load_default_scene: true
+  show_timeline_controls: true
+  physics_dt: 0.016666666666666666  # 1/60 seconds (60 FPS)
+  rendering_dt: 0.016666666666666666  # 1/60 seconds (60 FPS)
+
+# Platform Spawning Configuration (if needed)
+# platform_config:
+#   default_spawn_location: [0.0, 0.0, 1.0]
+#   max_platforms: 10

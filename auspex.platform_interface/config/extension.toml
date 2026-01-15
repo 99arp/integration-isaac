@@ -1,6 +1,36 @@
 [core]
 reloadable = true
-order = 0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#   max_platforms: 10#   default_spawn_location: [0.0, 0.0, 1.0]# platform_config:# Platform Spawning Configuration (if needed)  rendering_dt: 0.016666666666666666  # 1/60 seconds (60 FPS)  physics_dt: 0.016666666666666666  # 1/60 seconds (60 FPS)  show_timeline_controls: true  show_load_default_scene: trueui_settings:# UI Settings    position: [6.5, 0, 12]  # [x, y, z] position for the light    radius: 2    intensity: 100000  lighting:  physics_enabled: true  ground_plane_size: [100.0, 100.0]  # [width, height] in meters  ground_plane: truedefault_scene:# Default Scene Configurationauto_spawn_on_play: falsepublish_graphical_sensors: trueenable_ros2: falsepx4_dir: "~/Documents/installs/PX4-Autopilot"airsim_settings: "~/Documents/AirSim/settings.json"# AirSim and PX4 Configuration# Settings here will override the default values in extension.tomlorder = 0
 
 [package]
 version = "5.1.0"
@@ -26,9 +56,13 @@ icon = "data/icon.png"
 [[python.module]]
 name = "auspex_platform_interface_python"
 
+[[python.pip_archive]]
+"pyyaml" = "6.0.1"
+
 [settings]
 exts."auspex.platform_interface".airsim_settings = "~/Documents/AirSim/settings.json"
 exts."auspex.platform_interface".px4_dir = "~/Documents/installs/PX4-Autopilot"
 exts."auspex.platform_interface".enable_ros2 = false
 exts."auspex.platform_interface".publish_graphical_sensors = true
 exts."auspex.platform_interface".auto_spawn_on_play = false
+exts."auspex.platform_interface".config_yaml_path = ""
