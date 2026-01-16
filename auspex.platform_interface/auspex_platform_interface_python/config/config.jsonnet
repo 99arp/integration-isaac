@@ -57,7 +57,7 @@ local drone(i) =
     position: drone_pos(i),
     px4_mavlink_backend: {
       vehicle_id: i,
-      px4_autolaunch: true,
+      px4_autolaunch: false,
       px4_dir: "/home/qnc/PX4-Autopilot",
       enable_lockstep: true,
       num_rotors: 4,

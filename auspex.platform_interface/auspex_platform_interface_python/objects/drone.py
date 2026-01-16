@@ -14,9 +14,9 @@ from scipy.spatial.transform import Rotation
 import carb
 
 from pegasus.simulator.logic.vehicle_manager import VehicleManager
-
 from .sensors.camera import CameraSensor
 from .sensors.sensor import Sensor 
+from ..utils.px4_launcher_tool_mux import PX4LaunchToolMuxed
 
 
 class Drone:
@@ -24,7 +24,9 @@ class Drone:
         self,
         pegasus_interface,
         px4_dir: Path,
-        drone_config: Dict[str, Any] = {},
+        log_mux = None,
+        drone_config: Dict[str, Any] = {}
+        
     ) -> None:
         self._pegasus = pegasus_interface
         self._px4_dir = px4_dir
@@ -38,8 +40,10 @@ class Drone:
         self._camera_objects: Dict[str, Any] = {}
         self._ports_in_use: set[int] = set()
         self._cleaned_up = False
-
+        # initialized in load_drone
+        self.px4_launch_tool = None
         self._drone_backend = None
+        self._log_mux = log_mux
         self.spawn()
 
 
@@ -146,11 +150,20 @@ class Drone:
         })
 
         
+        
 
 
         print(px4_config, "for drone", self._drone_name)
 
         px4_backend = PX4MavlinkBackend(px4_config)
+        self.px4_launch_tool = PX4LaunchToolMuxed(
+        px4_dir="/home/qnc/PX4-Autopilot",
+        vehicle_id=px4_config_def.get("vehicle_id", 1),
+        px4_model=self._pegasus.px4_default_airframe,
+        log_mux=self._log_mux,
+        stream=self._drone_name,
+        )
+        self.px4_launch_tool.launch_px4()
         backends = [px4_backend]
         self._drone_backend = px4_backend
         cfg.backends = backends

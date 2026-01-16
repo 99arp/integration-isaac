@@ -7,6 +7,7 @@ from .objects.drone import Drone
 from .objects.sensors.camera import CameraSensor
 from .core.default_scene_manager import DefaultSceneManager
 from pegasus.simulator.logic.vehicle_manager import VehicleManager
+from .utils import LogMux
 
 class Spawner:
 
@@ -23,8 +24,9 @@ class Spawner:
         self._px4_dir = self.config.get("px4_dir", None)
         self._default_scene_manager = DefaultSceneManager(config_loader=self.config)
         self.spawned_drones = []
-  
-  
+        self._log_task = None
+        names = [cfg.get("name", f"drone_{i}") for i, cfg in enumerate(self._drone_configs)]
+        self.log_mux = LogMux(stream_names=names,title="PX4 Logs")  
     async def _ensure_pegasus_ready(self) -> None:
         if self._pegasus_ready:
             return
@@ -44,10 +46,14 @@ class Spawner:
             carb.log_error(f"Spawner PLAY failed: {e}")
 
     def on_play(self):
+        if self._log_task is None or self._log_task.done():
+        # Starts the TUI without blocking Isaac
+            self._log_task = asyncio.ensure_future(self.log_mux.run_async()) 
         if self._spawn_started and not (self._spawn_task and self._spawn_task.done()):
             return
         if self._spawn_complete:
             return
+        
 
         # Isaac Sim uses an asyncio loop; initialize Pegasus asynchronously.
         if self._play_task is None or self._play_task.done():
@@ -88,6 +94,7 @@ class Spawner:
                 pegasus_interface=self.pegasus_interface,
                 px4_dir=px4_dir,
                 drone_config=drone_cfg,
+                log_mux=self.log_mux,
             )
             self.spawned_drones.append(drone)
         await self.pegasus_interface.world.reset_async()
