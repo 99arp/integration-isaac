@@ -90,7 +90,7 @@ class Drone:
             camera_settings = {"name": camera_name, **camera_settings}
             sensors.append(
                 CameraSensor(
-                    drone_prim=drone_prim,
+                    drone_prim=self._drone_prim,
                     camera_name=camera_name,
                     camera_settings=camera_settings,
                     camera_defaults=self._camera_defaults,
