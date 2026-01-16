@@ -1,5 +1,12 @@
 // config.jsonnet
 
+local num_drones = 5;     // Number of drones to spawn
+local base_port = 5554;    // Drone_1 -> 5555, Drone_2 -> 5556, ...
+local spacing   = 2.0;     // meters between drones
+local cols      = 2;       // grid columns (2 gives: (0,0), (2,0), (0,2), (2,2), ...)
+local z_height  = 1.0;
+
+// Defaults (replaces YAML anchors)
 local camera_defaults = {
   capture_settings: [
     {
@@ -34,44 +41,45 @@ local front_camera(zmq_port, ros2_topic) = {
   },
 };
 
+// Position function: row-major grid
+local drone_pos(i) =
+  local idx = i - 1;
+  local col = idx % cols;
+  local row = std.floor(idx / cols);
+  [col * spacing, row * spacing, z_height];
+
+local drone(i) =
+  local droneName = "Drone_" + std.toString(i);
+  local topicPrefix = "/drone_" + std.toString(i);
+  
+  {
+    name: droneName,
+    position: drone_pos(i),
+    px4_mavlink_backend: {
+      vehicle_id: i,
+      px4_autolaunch: true,
+      px4_dir: "home/qnc/PX4-Autopilot",
+      enable_lockstep: true,
+      num_rotors: 4,
+      input_offset: [0, 0, 0, 0],
+      input_scaling: [1000.0, 1000.0, 1000.0, 1000.0],
+      zero_position_armed: [100.0, 100.0, 100.0, 100.0],
+      update_rate: 100
+
+    },
+    sensors: {
+      cameras: [
+        front_camera(base_port + i, topicPrefix + "/front_camera/image_raw"),
+      ],
+    },
+  };
+
 {
-  // Spawned Objects on Play
-  spawn_objects: {
-    on_play: true,
-  },
+  spawn_objects: { on_play: true },
 
   camera_defaults: camera_defaults,
-  px4_dir: "/home/qnc/PX4-Autopilot",
 
   objects: {
-    drones: [
-      {
-        name: "Drone_1",
-        position: [0.0, 0.0, 1.0],
-        sensors: {
-          cameras: [
-            front_camera(5555, "/drone_1/front_camera/image_raw"),
-          ],
-        },
-      },
-      {
-        name: "Drone_2",
-        position: [2.0, 0.0, 1.0],
-        sensors: {
-          cameras: [
-            front_camera(5556, "/drone_2/front_camera/image_raw"),
-          ],
-        },
-      },
-      {
-        name: "Drone_3",
-        position: [0.0, 2.0, 1.0],
-        sensors: {
-          cameras: [
-            front_camera(5557, "/drone_3/front_camera/image_raw"),
-          ],
-        },
-      },
-    ],
+    drones: [drone(i) for i in std.range(1, num_drones)],
   },
 }
