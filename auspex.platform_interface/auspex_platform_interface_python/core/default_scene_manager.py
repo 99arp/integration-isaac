@@ -13,6 +13,7 @@ from isaacsim.core.prims import SingleXFormPrim
 from isaacsim.core.utils.stage import create_new_stage, get_current_stage
 from pxr import Sdf, UsdLux, UsdPhysics
 import carb
+from isaacsim.core.utils.stage import create_new_stage
 
 from ..utils.ground_plane import create_default_ground_plane
 
@@ -128,7 +129,7 @@ class DefaultSceneManager:
         self._light = None
         self._loaded_objects = []
         carb.log_info("Default scene manager cleaned up")
-    
+        create_new_stage()
     def get_loaded_objects(self) -> List:
         """Get the list of loaded objects.
         

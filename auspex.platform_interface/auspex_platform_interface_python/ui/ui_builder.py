@@ -10,7 +10,6 @@
 import omni.timeline
 import omni.ui as ui
 from isaacsim.core.api.world import World
-from isaacsim.core.utils.stage import create_new_stage
 from isaacsim.gui.components.element_wrappers import CollapsableFrame
 from omni.usd import StageEventType
 import carb
@@ -264,8 +263,6 @@ class UIBuilder:
                 self._world.clear_instance()
                 self._world = None
             
-            # Create a new empty stage
-            create_new_stage()
             
             # Reset state
             self._scenario_loaded = False

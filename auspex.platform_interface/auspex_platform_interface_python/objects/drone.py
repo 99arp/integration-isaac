@@ -1,4 +1,4 @@
-
+import asyncio
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -12,6 +12,8 @@ from pegasus.simulator.params import ROBOTS
 from scipy.spatial.transform import Rotation
 
 import carb
+
+from pegasus.simulator.logic.vehicle_manager import VehicleManager
 
 from .sensors.camera import CameraSensor
 from .sensors.sensor import Sensor 
@@ -28,15 +30,23 @@ class Drone:
         self._px4_dir = px4_dir
         self._drone_config = drone_config
         self._drone_name = drone_config.get("name")#
-        self._drone_backend = self.configure_drone(self._drone_config)
 
+        # Resource tracking for cleanup()
+        self._drone_prim = f"/World/Drones/{self._drone_name}"
+        self._sensors: List[Sensor] = []
+        self._camera_publishers: List[Any] = []
+        self._camera_objects: Dict[str, Any] = {}
+        self._ports_in_use: set[int] = set()
+        self._cleaned_up = False
+
+        self._drone_backend = None
         self.spawn()
 
 
 
 
     def spawn(self):
-        self.configure_drone(self._drone_config)
+        self.load_drone(self._drone_config)
         self._build_sensors()
         self.attach_sensors()
 
@@ -114,11 +124,12 @@ class Drone:
         #             camera_objects=self._camera_objects,
         #         )
         #     )
-        # return sensors
+        self._sensors = sensors
+        return sensors
     
-    def configure_drone(self, drone_config: Dict[str, Any]):
+    def load_drone(self, drone_config: Dict[str, Any]):
         carb.log_warn(f"Loading drone configuration for {self._drone_name}")
-        drone_prim = f"/World/Drones/{self._drone_name}"
+        drone_prim = self._drone_prim
         px4_config_def = drone_config.get("px4_mavlink_backend", {})
         cfg = MultirotorConfig()
         px4_config = PX4MavlinkBackendConfig({
@@ -139,12 +150,9 @@ class Drone:
 
         print(px4_config, "for drone", self._drone_name)
 
-        px4_config = PX4MavlinkBackendConfig()
-
-        px4_backend = PX4MavlinkBackend(
-            config=px4_config,
-        )
+        px4_backend = PX4MavlinkBackend(px4_config)
         backends = [px4_backend]
+        self._drone_backend = px4_backend
         cfg.backends = backends
         
         quad = Multirotor(
@@ -159,5 +167,33 @@ class Drone:
         return quad
 
 
-    async def cleanup(self):
-        carb.log_warn(f"Cleaning up drone resources for {self._drone_name}")
+    def destroy(self) -> None:
+        """Best-effort synchronous destroy for callers that aren't async-aware.
+
+        Spawner.shutdown() currently calls this method.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+
+        if loop and loop.is_running():
+            asyncio.ensure_future(self.cleanup())
+        else:
+            asyncio.run(self.cleanup())
+
+
+    async def cleanup(self, remove_from_stage: bool = False):
+        if self._cleaned_up:
+            carb.log_warn(f"cleanup() already called for {self._drone_name}")
+            return
+        #remove zmqs and ros in futue
+        
+        # also kills px4
+        self._drone_backend.stop()
+
+        self._pegasus.world.RemovePrim(self._drone_prim)
+      
+        self._sensors = []
+        self._drone_backend = None
+        self._cleaned_up = True

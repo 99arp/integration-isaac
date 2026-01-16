@@ -58,13 +58,15 @@ class Extension(omni.ext.IExt):
         self._init_subscriptions()
         self._build_window()
 
-        # Auto-start playback on extension load (same as clicking PLAY in the UI).
-        # Comment out for manual control
+        # Do not auto-start simulation by default.
+        # If you want autostart enable the setting:
+        #   /exts/auspex.platform_interface/auto_play_on_startup
         try:
-            if self._ui_builder:
+            auto_play = True
+            if auto_play and self._ui_builder:
                 self._ui_builder.press_play()
         except Exception as e:
-            carb.log_error(f"Failed to auto-press PLAY on startup: {e}")
+            carb.log_error(f"Failed to evaluate auto_play_on_startup: {e}")
 
         carb.log_info("Auspex Platform Interface extension initialized")
 

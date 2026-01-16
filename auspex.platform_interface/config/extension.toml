@@ -65,4 +65,5 @@ exts."auspex.platform_interface".px4_dir = "~/Documents/installs/PX4-Autopilot"
 exts."auspex.platform_interface".enable_ros2 = false
 exts."auspex.platform_interface".publish_graphical_sensors = true
 exts."auspex.platform_interface".auto_spawn_on_play = false
+exts."auspex.platform_interface".auto_play_on_startup = false
 exts."auspex.platform_interface".config_yaml_path = ""
