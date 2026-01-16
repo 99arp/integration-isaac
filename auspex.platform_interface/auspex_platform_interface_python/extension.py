@@ -7,7 +7,6 @@
 # license agreement from NVIDIA CORPORATION is strictly prohibited.
 #
 
-import asyncio
 import gc
 
 import carb
@@ -19,7 +18,7 @@ import omni.usd
 from omni.physx import acquire_physx_interface
 
 from .config import ConfigLoader
-from .platform_spawner import PlatformSpawner
+from .spawner import Spawner
 from .ui import UIBuilder
 
 """
@@ -46,64 +45,38 @@ class Extension(omni.ext.IExt):
     def on_startup(self, ext_id: str):
         """Initialize extension with UI and platform spawning capabilities."""
         self.ext_id = ext_id
-        self._load_extension_settings()
-        self._init_config()
-        self._init_platform_spawner()
-        self._init_ui()
+        carb.log_info(f"Auspex Platform Interface on_startup: {ext_id}")
+        self._config_loader = ConfigLoader()
+        self._spawner = Spawner(config=self._config_loader)
+        self._ui_builder = UIBuilder(
+            self._config_loader,
+            on_play=self._spawner.on_play,
+            on_pause=self._spawner.on_pause,
+            on_stop=self._spawner.on_stop,
+        )
+        self._window = None
         self._init_subscriptions()
         self._build_window()
 
-        if self._auto_spawn_on_play:
-            asyncio.ensure_future(self._try_spawn_platforms())
+        # Auto-start playback on extension load (same as clicking PLAY in the UI).
+        # Comment out for manual control
+        try:
+            if self._ui_builder:
+                self._ui_builder.press_play()
+        except Exception as e:
+            carb.log_error(f"Failed to auto-press PLAY on startup: {e}")
 
         carb.log_info("Auspex Platform Interface extension initialized")
 
-    def _load_extension_settings(self):
-        """Load extension settings from Carb."""
-        self._settings_dict = carb.settings.get_settings().create_dictionary_from_settings(
-            "exts/auspex.platform_interface"
-        )
-        self._config_yaml_path = self._settings_dict.get("config_yaml_path", "")
 
-    def _init_config(self):
-        """Initialize configuration loader and resolve settings."""
-        self._config_loader = ConfigLoader(self._config_yaml_path if self._config_yaml_path else None)
-        self._airsim_settings_path = self._config_loader.get("airsim_settings") or self._settings_dict.get(
-            "airsim_settings", ""
-        )
-        self._px4_dir = self._config_loader.get("px4_dir") or self._settings_dict.get("px4_dir", "")
-        enable_ros2 = self._config_loader.get("enable_ros2")
-        self._enable_ros2 = enable_ros2 if enable_ros2 is not None else bool(self._settings_dict.get("enable_ros2", False))
-        publish_graphical = self._config_loader.get("publish_graphical_sensors")
-        self._publish_graphical = publish_graphical if publish_graphical is not None else bool(
-            self._settings_dict.get("publish_graphical_sensors", True)
-        )
-        auto_spawn = self._config_loader.get("auto_spawn_on_play")
-        self._auto_spawn_on_play = auto_spawn if auto_spawn is not None else bool(
-            self._settings_dict.get("auto_spawn_on_play", False)
-        )
 
-    def _init_platform_spawner(self):
-        """Initialize platform spawner and state."""
-        self._platform_spawner = PlatformSpawner(
-            airsim_settings_path=self._airsim_settings_path,
-            px4_dir=self._px4_dir,
-            enable_ros2=self._enable_ros2,
-            publish_graphical_sensors=self._publish_graphical,
-        )
-        self._spawned_prim_paths = []
-        self._spawning_in_progress = False
-
-    def _init_ui(self):
-        """Initialize UI builder."""
-        self._ui_builder = UIBuilder(self._config_yaml_path if self._config_yaml_path else None)
-        self._window = None
 
     def _init_subscriptions(self):
         """Initialize timeline, physics, and stage subscriptions."""
         self._timeline = omni.timeline.get_timeline_interface()
         stream = self._timeline.get_timeline_event_stream()
         self._timeline_event_sub = stream.create_subscription_to_pop(self._on_timeline_event)
+        carb.log_info("Auspex Platform Interface: timeline subscription created")
         self._physics_sub = None
         self._stage_event_sub = None
         self._setup_stage_event_subscription()
@@ -130,31 +103,37 @@ class Extension(omni.ext.IExt):
     def _on_timeline_event(self, event):
         """Handle timeline events and integrate with platform spawning and UI."""
         try:
-            # Forward timeline events to UI builder
-            if hasattr(self, '_ui_builder') and self._ui_builder:
-                self._ui_builder.on_timeline_event(event)
+            event_type = int(event.type)
+            carb.log_info(f"Timeline event received: {event_type}")
+
+            # Forward timeline events to UI builder (do not block spawner)
+            try:
+                if self._ui_builder:
+                    self._ui_builder.on_timeline_event(event)
+            except Exception as ui_error:
+                carb.log_error(f"UI timeline handler failed: {ui_error}")
             
             # Handle platform spawning logic
-            if event.type == int(omni.timeline.TimelineEventType.PLAY):
+            if event_type == int(omni.timeline.TimelineEventType.PLAY):
                 carb.log_info("Timeline event: PLAY")
-                # Only spawn if not already spawned and not currently spawning
-                spawned_exists = hasattr(self, '_spawned_prim_paths') and self._spawned_prim_paths
-                spawning_in_progress = hasattr(self, '_spawning_in_progress') and self._spawning_in_progress
-                
-                if self._auto_spawn_on_play and not spawned_exists and not spawning_in_progress:
-                    self._spawning_in_progress = True
-                    asyncio.ensure_future(self._try_spawn_platforms())
+                if  self._spawner:
+                    self._spawner.on_play()
+                else:
+                    carb.log_warn("Spawner not initialized on PLAY event")
                     
                 # Setup physics subscription for UI callbacks
                 self._setup_physics_subscription()
                     
-            elif event.type in [int(omni.timeline.TimelineEventType.STOP), int(omni.timeline.TimelineEventType.PAUSE)]:
-                carb.log_info(f"Timeline event: {'STOP' if event.type == int(omni.timeline.TimelineEventType.STOP) else 'PAUSE'}")
+            elif event_type in [int(omni.timeline.TimelineEventType.STOP), int(omni.timeline.TimelineEventType.PAUSE)]:
+                carb.log_info(f"Timeline event: {'STOP' if event_type == int(omni.timeline.TimelineEventType.STOP) else 'PAUSE'}")
                 
-                if event.type == int(omni.timeline.TimelineEventType.STOP):
+                if event_type == int(omni.timeline.TimelineEventType.STOP):
                     # Cleanup spawned platforms on stop
-                    if hasattr(self, '_spawned_prim_paths') and self._spawned_prim_paths:
-                        asyncio.ensure_future(self._cleanup_drones())
+                    if self._spawner:
+                        self._spawner.on_stop()
+                elif event_type == int(omni.timeline.TimelineEventType.PAUSE):
+                    if self._spawner:
+                        self._spawner.on_pause()
                 
                 # Cleanup physics subscription
                 self._cleanup_physics_subscription()
@@ -165,7 +144,7 @@ class Extension(omni.ext.IExt):
     def _on_stage_event(self, event):
         """Handle stage events and forward to UI builder."""
         try:
-            if hasattr(self, '_ui_builder') and self._ui_builder:
+            if self._ui_builder:
                 self._ui_builder.on_stage_event(event)
         except Exception as e:
             carb.log_error(f"Error in stage event handler: {e}")
@@ -173,7 +152,7 @@ class Extension(omni.ext.IExt):
     def _on_physics_step(self, step: float):
         """Handle physics steps and forward to UI builder."""
         try:
-            if hasattr(self, '_ui_builder') and self._ui_builder:
+            if self._ui_builder:
                 self._ui_builder.on_physics_step(step)
         except Exception as e:
             carb.log_error(f"Error in physics step handler: {e}")
@@ -201,12 +180,12 @@ class Extension(omni.ext.IExt):
         """Cleanup all resources on extension shutdown."""
         try:
             # Cleanup UI
-            if hasattr(self, '_ui_builder') and self._ui_builder:
+            if self._ui_builder:
                 self._ui_builder.cleanup()
                 self._ui_builder = None
             
             # Cleanup UI window
-            if hasattr(self, '_window') and self._window:
+            if self._window:
                 self._window.destroy()
                 self._window = None
             
@@ -214,23 +193,20 @@ class Extension(omni.ext.IExt):
             self._cleanup_physics_subscription()
             
             # Cleanup timeline subscription
-            if hasattr(self, '_timeline_event_sub') and self._timeline_event_sub:
+            if self._timeline_event_sub:
                 self._timeline_event_sub.unsubscribe()
                 self._timeline_event_sub = None
             
             # Cleanup stage event subscription
-            if hasattr(self, '_stage_event_sub') and self._stage_event_sub:
+            if self._stage_event_sub:
                 self._stage_event_sub.unsubscribe()
                 self._stage_event_sub = None
             
-            # Cleanup drones if any exist
-            if hasattr(self, '_spawned_prim_paths') and self._spawned_prim_paths:
-                asyncio.ensure_future(self._cleanup_drones())
-            
-            # Shutdown platform spawner to clean up Pegasus interface
-            if hasattr(self, '_platform_spawner') and self._platform_spawner:
-                self._platform_spawner.shutdown()
-                self._platform_spawner = None
+            # Shutdown spawner to clean up Pegasus interface
+            if self._spawner:
+                self._spawner.on_stop()
+                self._spawner.shutdown()
+                self._spawner = None
             
             gc.collect()
             carb.log_info("Auspex Platform Interface extension shutdown complete")
@@ -238,36 +214,4 @@ class Extension(omni.ext.IExt):
         except Exception as e:
             carb.log_error(f"Error during extension shutdown: {e}")
 
-    # ------------------------------------------------------------------
-    # Drone / Platform spawning logic
-    # ------------------------------------------------------------------
-    async def _try_spawn_platforms(self):
-        try:
-            print("Spawning platforms...")
-            if hasattr(self, '_platform_spawner') and self._platform_spawner:
-                self._spawned_prim_paths = await self._platform_spawner.spawn_all()
-            else:
-                print("Platform spawner not available")
-                self._spawned_prim_paths = []
-        except Exception as e:
-            print(f"Error spawning platforms: {e}")
-            self._spawned_prim_paths = []
-        finally:
-            if hasattr(self, '_spawning_in_progress'):
-                self._spawning_in_progress = False
-
-    async def _cleanup_drones(self):
-        """Clean up all spawned drones."""
-        try:
-            if hasattr(self, '_spawned_prim_paths') and self._spawned_prim_paths:
-                print(f"Cleaning up {len(self._spawned_prim_paths)} drones...")
-                if hasattr(self, '_platform_spawner') and self._platform_spawner:
-                    await self._platform_spawner.cleanup_all(self._spawned_prim_paths)
-                self._spawned_prim_paths = []
-                print("Drone cleanup completed")
-        except Exception as e:
-            print(f"Error during drone cleanup: {e}")
-            # Reset even on error, but only if the attribute exists
-            if hasattr(self, '_spawned_prim_paths'):
-                self._spawned_prim_paths = []
 

@@ -21,7 +21,7 @@ from .styles import get_button_styles, get_label_styles, get_layout_spacing
 
 
 class UIBuilder:
-    def __init__(self, config_path: str = None):
+    def __init__(self, config, on_play=None, on_pause=None, on_stop=None):
         # UI elements and state
         self._ui_elements = []
         self._buttons = {}
@@ -33,8 +33,13 @@ class UIBuilder:
         self._scenario_loaded = False
         
         # Configuration and scene management
-        self._config_loader = ConfigLoader(config_path)
+        self._config_loader = config
         self._scene_manager = DefaultSceneManager(self._config_loader)
+
+        # Optional external callbacks (typically Extension/Spawner)
+        self._on_play_cb = on_play
+        self._on_pause_cb = on_pause
+        self._on_stop_cb = on_stop
         
         # Get styles
         self._button_styles = get_button_styles()
@@ -168,6 +173,10 @@ class UIBuilder:
         except Exception as e:
             carb.log_error(f"Failed to build UI: {e}")
 
+    def press_play(self):
+        """Programmatically press the UI PLAY button."""
+        self._on_play()
+
     ######################################################################################
     # Button Callback Functions
     ######################################################################################
@@ -210,17 +219,23 @@ class UIBuilder:
     def _on_play(self):
         """Start timeline playback."""
         try:
-            if self._scenario_loaded:
-                self._timeline.play()
-                carb.log_info("Timeline playing")
-            else:
-                carb.log_warn("No scenario loaded - load a scenario first")
+            if not self._scenario_loaded:
+                carb.log_warn("No scenario loaded - playing timeline without a scenario")
+
+            # Run external callback first so it also works even if timeline events don't fire.
+            if self._on_play_cb:
+                self._on_play_cb()
+
+            self._timeline.play()
+            carb.log_info("Timeline playing")
         except Exception as e:
             carb.log_error(f"Failed to play timeline: {e}")
     
     def _on_pause(self):
         """Pause timeline playback."""
         try:
+            if self._on_pause_cb:
+                self._on_pause_cb()
             self._timeline.pause()
             carb.log_info("Timeline paused")
         except Exception as e:
@@ -229,6 +244,8 @@ class UIBuilder:
     def _on_stop(self):
         """Stop timeline playback."""
         try:
+            if self._on_stop_cb:
+                self._on_stop_cb()
             self._timeline.stop()
             carb.log_info("Timeline stopped")
         except Exception as e:
@@ -282,8 +299,8 @@ class UIBuilder:
             
             # Update button states
             if "play" in self._buttons:
-                # Play: enabled if scenario loaded and not currently playing
-                self._buttons["play"].enabled = scenario_loaded and not playing
+                # Play: enabled when not currently playing
+                self._buttons["play"].enabled = not playing
                 
             if "pause" in self._buttons:
                 # Pause: enabled only when playing
