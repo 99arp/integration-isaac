@@ -28,7 +28,14 @@ class Spawner:
     def spawn_drones(self, drone_configs):
         carb.log_warn(f"Spawning {len(drone_configs)} drones")
         for drone_cfg in drone_configs:
-            print(f"Spawning drone: {drone_cfg}")
-
+            name = drone_cfg.get("name")
+            position = drone_cfg.get("position", [0.0, 0.0, 0.0])
+            drone_prim = f"/World/Drones/{name}"
+            px4_dir = self._px4_dir
+            drone = Drone(
+                drone_prim=drone_prim,
+                pegasus_interface=self.pegasus_interface,
+                px4_dir=px4_dir,
+            )
 
 

@@ -12,7 +12,7 @@ class ConfigLoader:
         config_path: str = "config.jsonnet",
     ):
 
-        # Resolve relative paths against this extension's config folder (not the process CWD).
+        # Resolve relative paths against this extension's config folder
         candidate = Path(config_path)
         resolved_path = (
             candidate

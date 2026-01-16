@@ -41,6 +41,7 @@ local front_camera(zmq_port, ros2_topic) = {
   },
 
   camera_defaults: camera_defaults,
+  px4_dir: "/home/qnc/PX4-Autopilot",
 
   objects: {
     drones: [
