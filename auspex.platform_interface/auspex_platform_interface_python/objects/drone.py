@@ -1,7 +1,8 @@
 import asyncio
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-
+import json
+import time
 import numpy as np
 from pegasus.simulator.logic.backends.px4_mavlink_backend import (
 	PX4MavlinkBackend,
@@ -44,6 +45,7 @@ class Drone:
         self.px4_launch_tool = None
         self._drone_backend = None
         self._log_publisher = None
+        # self._publish_pose = asyncio.create_task(self._publish_drone_pose())
         self.spawn()
 
 
@@ -167,8 +169,12 @@ class Drone:
             self._log_publisher = LogPublisher(port=log_port)
 
         px4_backend = PX4MavlinkBackend(px4_config)
+
+        # Use configured PX4 dir; fall back to the instance-level px4_dir
+        launch_px4_dir = px4_config_def.get("px4_dir") or str(self._px4_dir)
+
         self.px4_launch_tool = PX4LaunchToolMuxed(
-            px4_dir="/home/qnc/Desktop/PX4-Autopilot",
+            px4_dir=launch_px4_dir,
             vehicle_id=px4_config_def.get("vehicle_id", 1),
             px4_model=self._pegasus.px4_default_airframe,
             log_publisher=self._log_publisher,
@@ -189,6 +195,25 @@ class Drone:
         
         return quad
 
+    async def _publish_drone_pose(self):
+        """Periodically publish the drone's pose."""
+        while True:
+            try:
+                # Fetch and publish the drone's pose here
+                pos = self._pegasus.world.GetPrimTransform(self._drone_prim).GetTranslation()
+                quat = self._pegasus.world.GetPrimTransform(self._drone_prim).GetOrientation()
+                if self._log_publisher:
+                    self._log_publisher.write(
+                        stream=f"{self._drone_name}_pose",
+                        text=json.dumps({"pos": pos, "quat": quat, "t": time.time()}),
+                        level="INFO",
+                        vehicle_id=self._drone_config.get("px4_mavlink_backend", {}).get("vehicle_id"),
+                    )
+            except Exception as e:
+                carb.log_warn(f"Failed to publish pose for {self._drone_name}: {e}")
+                break
+            await asyncio.sleep(0.1)  # Adjust the sleep duration as needed
+    
 
     def destroy(self) -> None:
         """Best-effort synchronous destroy for callers that aren't async-aware.

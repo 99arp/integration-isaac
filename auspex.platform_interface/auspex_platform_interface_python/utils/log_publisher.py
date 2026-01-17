@@ -5,12 +5,7 @@ import time
 from typing import Any, Dict, Optional
 
 import carb
-
-try:
-    import zmq
-    _HAS_ZMQ = True
-except ImportError:
-    _HAS_ZMQ = False
+import zmq
 
 
 class LogPublisher:
@@ -45,9 +40,6 @@ class LogPublisher:
     def start(self) -> None:
         """Bind ZMQ PUB socket. Safe to call multiple times."""
         if self._started:
-            return
-        if not _HAS_ZMQ:
-            carb.log_warn(f"[LogPublisher] zmq not available, logs will only print locally (port {self._port})")
             return
 
         try:
@@ -92,7 +84,6 @@ class LogPublisher:
         extra: Optional[Dict[str, Any]] = None,
     ) -> None:
         """Publish a log message over ZMQ and also print locally."""
-        # Always log locally for debugging
         try:
             prefix_parts = [f"stream={stream}"]
             if vehicle_id is not None:
@@ -100,7 +91,7 @@ class LogPublisher:
             if source is not None:
                 prefix_parts.append(f"source={source}")
             prefix = ", ".join(prefix_parts)
-            carb.log_info(f"[LogPublisher] {prefix}: {text}")
+            #carb.log_info(f"[LogPublisher] {prefix}: {text}")
         except Exception:
             print(f"[LogPublisher] stream={stream}, vehicle_id={vehicle_id}, source={source}: {text}")
 

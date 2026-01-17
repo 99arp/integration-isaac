@@ -9,6 +9,8 @@ import carb
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
 
 from .objects.drone import Drone
+from .objects.people import Person
+from .objects.people_controller import SimplePeopleController
 from .objects.sensors.camera import CameraSensor
 from .core.default_scene_manager import DefaultSceneManager
 from pegasus.simulator.logic.vehicle_manager import VehicleManager
@@ -25,6 +27,7 @@ class Spawner:
         self._spawn_started = False
         self._spawn_complete = False
         self._drone_configs = self.config.get("objects", {}).get("drones", [])
+        self._people_configs = self.config.get("objects", {}).get("people", [])
         self._px4_dir = self.config.get("px4_dir", None)
         self._default_scene_manager = DefaultSceneManager(config_loader=self.config)
         self.spawned_drones = []
@@ -137,7 +140,8 @@ class Spawner:
         try:
             self._default_scene_manager.load_default_scene()
             await self._ensure_pegasus_ready()
-            await self.spawn_drones(self._drone_configs)
+            # await self.spawn_drones(self._drone_configs)
+            await self.spawn_people(self._people_configs)
         except Exception as e:
             carb.log_error(f"Spawner PLAY failed: {e}")
 
@@ -195,4 +199,26 @@ class Spawner:
         await self.pegasus_interface.world.reset_async()
         self._spawn_complete = True
 
+    async def spawn_people(self, person_configs):
+        carb.log_warn(f"Spawning {len(person_configs)} people")
+        for person_cfg in person_configs:
+            stage_prefix = person_cfg.get("stage_prefix")
+            position = person_cfg.get("init_pos", [0.0, 0.0, 0.0])
+            character_name = person_cfg.get("character_name", None)
+            
+            controller  = SimplePeopleController()
+            person = Person(
+                stage_prefix=stage_prefix,
+                character_name=character_name,
+                init_pos=position,
+                controller=controller,)
+
+            targets = person_cfg.get("targets")
+            if targets:
+                loop = bool(person_cfg.get("loop", True))
+                speed = person_cfg.get("speed", 1.0)
+                controller.set_targets(targets, loop=loop, speed=speed)
+
+            
+        await self.pegasus_interface.world.reset_async()
 
