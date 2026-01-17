@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
 import tempfile
 from asyncio.subprocess import PIPE, STDOUT
 from typing import Optional
@@ -9,11 +10,19 @@ from typing import Optional
 import omni.kit.async_engine  # schedules coroutines on Kit's main loop :contentReference[oaicite:3]{index=3}
 
 from pegasus.simulator.logic.backends.tools.px4_launch_tool import PX4LaunchTool
-from .logmux import LogMux
+from .log_publisher import LogPublisher
 
 
 class PX4LaunchToolMuxed(PX4LaunchTool):
-    def __init__(self, px4_dir: str, *, vehicle_id: int, px4_model: str, log_mux: LogMux, stream: str):
+    def __init__(
+        self,
+        px4_dir: str,
+        *,
+        vehicle_id: int,
+        px4_model: str,
+        log_publisher: Optional[LogPublisher],
+        stream: str,
+    ):
         # IMPORTANT: PX4LaunchTool uses os.environ directly; don’t share that across drones.
         # We’ll reimplement init bits here safely.
         self.px4_process = None
@@ -25,7 +34,7 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
         self.environment = os.environ.copy()
         self.environment["PX4_SIM_MODEL"] = px4_model
 
-        self._mux = log_mux
+        self._publisher = log_publisher
         self._stream = stream
         self._reader_task: Optional[asyncio.Task] = None
 
@@ -41,15 +50,20 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
             self.rc_script,
             "-i",
             str(self.vehicle_id),
-            # NOTE: if "-d" daemonizes and kills stdout, remove it
-            "-d",
             cwd=self.root_fs.name,
             env=self.environment,
             stdout=PIPE,
             stderr=STDOUT,
         )
 
-        self._mux.write(self._stream, f"[px4] started (vehicle_id={self.vehicle_id})")
+        if self._publisher is not None:
+            self._publisher.write(
+                self._stream,
+                f"[px4] started (vehicle_id={self.vehicle_id})",
+                level="INFO",
+                source="px4",
+                vehicle_id=self.vehicle_id,
+            )
 
         async def pump():
             assert self.px4_process is not None
@@ -58,18 +72,71 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
                 line = await self.px4_process.stdout.readline()
                 if not line:
                     break
-                self._mux.write(self._stream, line.decode("utf-8", "replace").rstrip("\n"))
+                if self._publisher is not None:
+                    self._publisher.write(
+                        self._stream,
+                        line.decode("utf-8", "replace").rstrip("\n"),
+                        level="INFO",
+                        source="px4",
+                        vehicle_id=self.vehicle_id,
+                    )
 
         self._reader_task = asyncio.create_task(pump())
 
     def kill_px4(self):
+        if self.px4_process is not None:
+            try:
+                self.px4_process.kill()
+            except ProcessLookupError:
+                # Process already gone
+                pass
+            finally:
+                self.px4_process = None
+
+        # Fallback: use pkill to ensure any daemon with this vehicle_id is killed
+        try:
+            subprocess.run(
+                ["pkill", "-9", "-f", f"px4_sitl_default/bin/px4.*-i {self.vehicle_id}( |$)"],
+                check=False,
+                capture_output=True,
+            )
+        except Exception:
+            pass
+
+    async def shutdown(self):
+        """Best-effort async shutdown of PX4 and log streaming.
+
+        This is intended to be awaited from Drone.cleanup so that PX4
+        processes are actually terminated before the extension is
+        restarted.
+        """
         if self._reader_task is not None:
             self._reader_task.cancel()
-            self._reader_task = None
+            try:
+                await self._reader_task
+            except asyncio.CancelledError:
+                pass
+            finally:
+                self._reader_task = None
 
         if self.px4_process is not None:
-            self.px4_process.kill()
-            self.px4_process = None
+            try:
+                self.px4_process.kill()
+            except ProcessLookupError:
+                pass
+
+            try:
+                await self.px4_process.wait()
+            except Exception:
+                # Don't let shutdown crash if the process is already reaped
+                pass
+            finally:
+                self.px4_process = None
+
+        try:
+            self.root_fs.cleanup()
+        except Exception:
+            pass
 
     def __del__(self):
         try:

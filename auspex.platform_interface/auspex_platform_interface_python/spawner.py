@@ -1,4 +1,9 @@
 import asyncio
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Optional
 
 import carb
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
@@ -7,7 +12,6 @@ from .objects.drone import Drone
 from .objects.sensors.camera import CameraSensor
 from .core.default_scene_manager import DefaultSceneManager
 from pegasus.simulator.logic.vehicle_manager import VehicleManager
-from .utils import LogMux
 
 class Spawner:
 
@@ -24,9 +28,101 @@ class Spawner:
         self._px4_dir = self.config.get("px4_dir", None)
         self._default_scene_manager = DefaultSceneManager(config_loader=self.config)
         self.spawned_drones = []
-        self._log_task = None
-        names = [cfg.get("name", f"drone_{i}") for i, cfg in enumerate(self._drone_configs)]
-        self.log_mux = LogMux(stream_names=names,title="PX4 Logs")  
+
+        # Log viewer subprocess management
+        self._log_viewer_process: Optional[subprocess.Popen] = None
+        self._start_log_viewer()
+
+    def _get_log_ports(self) -> list[int]:
+        """Extract px4_log_zmq_port from each drone config."""
+        ports = []
+        for drone_cfg in self._drone_configs:
+            port = drone_cfg.get("px4_log_zmq_port")
+            if port is not None:
+                ports.append(port)
+        return ports
+
+    def _start_log_viewer(self) -> None:
+        """Start the logmux_zmq_viewer as a separate process."""
+        # Kill any existing viewer first
+        self._stop_log_viewer()
+
+        ports = self._get_log_ports()
+        if not ports:
+            carb.log_warn("[Spawner] No px4_log_zmq_port configured, log viewer not started")
+            return
+
+        # Path to the viewer script
+        utils_dir = Path(__file__).parent / "utils"
+        viewer_script = utils_dir / "logmux_zmq_viewer.py"
+
+        if not viewer_script.exists():
+            carb.log_error(f"[Spawner] Log viewer script not found: {viewer_script}")
+            return
+
+        # Build command with ports
+        ports_str = " ".join(str(p) for p in ports)
+        viewer_cmd = f"cd {utils_dir} && {sys.executable} {viewer_script} --ports {ports_str}"
+
+        # Try to open in a new terminal window
+        # Support common Linux terminals
+        terminal_cmds = [
+            ["gnome-terminal", "--", "bash", "-c", f"{viewer_cmd}; exec bash"],
+            ["xterm", "-e", f"bash -c '{viewer_cmd}; exec bash'"],
+            ["konsole", "-e", f"bash -c '{viewer_cmd}; exec bash'"],
+        ]
+
+        for term_cmd in terminal_cmds:
+            try:
+                self._log_viewer_process = subprocess.Popen(
+                    term_cmd,
+                    start_new_session=True,
+                )
+                carb.log_info(f"[Spawner] Started log viewer (PID {self._log_viewer_process.pid}) on ports {ports}")
+                return
+            except FileNotFoundError:
+                continue
+            except Exception as e:
+                carb.log_warn(f"[Spawner] Terminal {term_cmd[0]} failed: {e}")
+                continue
+
+        # Fallback: run without a visible terminal (logs still work, just no UI)
+        carb.log_warn("[Spawner] No terminal found, running log viewer in background (no UI)")
+        cmd = [
+            sys.executable,
+            str(viewer_script),
+            "--ports",
+        ] + [str(p) for p in ports]
+
+        try:
+            # Start viewer in a new process group so it can be cleanly killed
+            self._log_viewer_process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,  # Creates new process group
+                cwd=str(utils_dir),  # Run from utils dir so relative imports work
+            )
+            carb.log_info(f"[Spawner] Started log viewer (PID {self._log_viewer_process.pid}) on ports {ports}")
+        except Exception as e:
+            carb.log_error(f"[Spawner] Failed to start log viewer: {e}")
+            self._log_viewer_process = None
+
+    def _stop_log_viewer(self) -> None:
+        """Stop the log viewer subprocess if running."""
+        # Kill any logmux_zmq_viewer.py processes
+        try:
+            subprocess.run(
+                ["pkill", "-f", "logmux_zmq_viewer.py"],
+                check=False,
+                capture_output=True,
+            )
+            carb.log_info("[Spawner] Log viewer stopped")
+        except Exception as e:
+            carb.log_warn(f"[Spawner] Error stopping log viewer: {e}")
+
+        self._log_viewer_process = None
+
     async def _ensure_pegasus_ready(self) -> None:
         if self._pegasus_ready:
             return
@@ -46,9 +142,6 @@ class Spawner:
             carb.log_error(f"Spawner PLAY failed: {e}")
 
     def on_play(self):
-        if self._log_task is None or self._log_task.done():
-        # Starts the TUI without blocking Isaac
-            self._log_task = asyncio.ensure_future(self.log_mux.run_async()) 
         if self._spawn_started and not (self._spawn_task and self._spawn_task.done()):
             return
         if self._spawn_complete:
@@ -65,6 +158,9 @@ class Spawner:
         carb.log_warn("Pause event received")
     
     def shutdown(self):
+        # Stop the log viewer first
+        self._stop_log_viewer()
+
         try:
             for drone in self.spawned_drones:
                 drone.destroy()
@@ -94,7 +190,6 @@ class Spawner:
                 pegasus_interface=self.pegasus_interface,
                 px4_dir=px4_dir,
                 drone_config=drone_cfg,
-                log_mux=self.log_mux,
             )
             self.spawned_drones.append(drone)
         await self.pegasus_interface.world.reset_async()

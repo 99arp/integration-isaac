@@ -17,6 +17,7 @@ from pegasus.simulator.logic.vehicle_manager import VehicleManager
 from .sensors.camera import CameraSensor
 from .sensors.sensor import Sensor 
 from ..utils.px4_launcher_tool_mux import PX4LaunchToolMuxed
+from ..utils.log_publisher import LogPublisher
 
 
 class Drone:
@@ -24,7 +25,6 @@ class Drone:
         self,
         pegasus_interface,
         px4_dir: Path,
-        log_mux = None,
         drone_config: Dict[str, Any] = {}
         
     ) -> None:
@@ -43,7 +43,7 @@ class Drone:
         # initialized in load_drone
         self.px4_launch_tool = None
         self._drone_backend = None
-        self._log_mux = log_mux
+        self._log_publisher = None
         self.spawn()
 
 
@@ -135,6 +135,13 @@ class Drone:
         carb.log_warn(f"Loading drone configuration for {self._drone_name}")
         drone_prim = self._drone_prim
         px4_config_def = drone_config.get("px4_mavlink_backend", {})
+        # Per-drone PX4 log ZMQ port from config.jsonnet (px4_log_zmq_port)
+        log_port = drone_config.get("px4_log_zmq_port")
+        if log_port is None:
+            carb.log_warn(
+                f"No px4_log_zmq_port configured for {self._drone_name}; PX4 logs will not be published over ZMQ."
+            )
+
         cfg = MultirotorConfig()
         px4_config = PX4MavlinkBackendConfig({
             "vehicle_id": px4_config_def.get("vehicle_id", 1),
@@ -155,13 +162,17 @@ class Drone:
 
         print(px4_config, "for drone", self._drone_name)
 
+        # Initialize per-drone LogPublisher if not provided by caller
+        if self._log_publisher is None and log_port is not None:
+            self._log_publisher = LogPublisher(port=log_port)
+
         px4_backend = PX4MavlinkBackend(px4_config)
         self.px4_launch_tool = PX4LaunchToolMuxed(
-        px4_dir="/home/qnc/PX4-Autopilot",
-        vehicle_id=px4_config_def.get("vehicle_id", 1),
-        px4_model=self._pegasus.px4_default_airframe,
-        log_mux=self._log_mux,
-        stream=self._drone_name,
+            px4_dir="/home/qnc/Desktop/PX4-Autopilot",
+            vehicle_id=px4_config_def.get("vehicle_id", 1),
+            px4_model=self._pegasus.px4_default_airframe,
+            log_publisher=self._log_publisher,
+            stream=self._drone_name,
         )
         self.px4_launch_tool.launch_px4()
         backends = [px4_backend]
@@ -175,7 +186,6 @@ class Drone:
             init_pos = drone_config.get("position", [0.0, 0.0, 0.0]),
             init_orientation= Rotation.from_euler("XYZ", [0, 0, 0], True).as_quat(),
             config = cfg,)
-
         
         return quad
 
@@ -185,6 +195,14 @@ class Drone:
 
         Spawner.shutdown() currently calls this method.
         """
+        # Ensure PX4 SITL is terminated even if the asyncio cleanup coroutine
+        # never gets a chance to run (for example during extension shutdown).
+        if self.px4_launch_tool is not None:
+            try:
+                self.px4_launch_tool.kill_px4()
+            except Exception as e:
+                carb.log_warn(f"Failed to synchronously kill PX4 for {self._drone_name}: {e}")
+
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -200,13 +218,40 @@ class Drone:
         if self._cleaned_up:
             carb.log_warn(f"cleanup() already called for {self._drone_name}")
             return
-        #remove zmqs and ros in futue
-        
-        # also kills px4
-        self._drone_backend.stop()
-
-        self._pegasus.world.RemovePrim(self._drone_prim)
-      
-        self._sensors = []
-        self._drone_backend = None
+        # prevent double cleanup even if something below fails
         self._cleaned_up = True
+
+        # remove zmqs and ros in future
+        try:
+            if self._drone_backend is not None:
+                try:
+                    self._drone_backend.stop()
+                except Exception as e:
+                    carb.log_warn(f"Failed to stop PX4 backend for {self._drone_name}: {e}")
+
+            try:
+                self._pegasus.world.RemovePrim(self._drone_prim)
+            except Exception as e:
+                carb.log_warn(f"Failed to remove prim {self._drone_prim} for {self._drone_name}: {e}")
+
+            if self._log_publisher is not None:
+                try:
+                    self._log_publisher.close()
+                except Exception as e:
+                    carb.log_warn(f"Failed to close LogPublisher for {self._drone_name}: {e}")
+                finally:
+                    self._log_publisher = None
+        finally:
+            # Always try to terminate the PX4 process even if the backend/world
+            # shutdown above failed, since lingering PX4 instances block restart.
+            if self.px4_launch_tool is not None:
+                try:
+                    # PX4LaunchToolMuxed exposes an explicit async shutdown.
+                    await self.px4_launch_tool.shutdown()
+                except Exception as e:
+                    carb.log_warn(f"Failed to shutdown PX4LaunchTool for {self._drone_name}: {e}")
+                finally:
+                    self.px4_launch_tool = None
+
+            self._sensors = []
+            self._drone_backend = None

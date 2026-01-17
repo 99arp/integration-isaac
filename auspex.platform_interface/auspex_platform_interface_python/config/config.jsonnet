@@ -1,7 +1,8 @@
 // config.jsonnet
 
 local num_drones = 5;     // Number of drones to spawn
-local base_port = 5554;    // Drone_1 -> 5555, Drone_2 -> 5556, ...
+local base_port = 5555;    // Drone_1 camera -> 5555, Drone_2 camera -> 5556, ...
+local base_log_port = 6000; // Per-drone PX4 log ZMQ base port (Drone_1 -> 6001, etc.)
 local spacing   = 2.0;     // meters between drones
 local cols      = 2;       // grid columns (2 gives: (0,0), (2,0), (0,2), (2,2), ...)
 local z_height  = 1.0;
@@ -55,10 +56,12 @@ local drone(i) =
   {
     name: droneName,
     position: drone_pos(i),
+    // Per-drone PX4 log ZMQ port used by the LogPublisher
+    px4_log_zmq_port: base_log_port + i,
     px4_mavlink_backend: {
       vehicle_id: i,
       px4_autolaunch: false,
-      px4_dir: "/home/qnc/PX4-Autopilot",
+      px4_dir: "/home/Desktop/PX4-Autopilot",
       enable_lockstep: true,
       num_rotors: 4,
       input_offset: [0, 0, 0, 0],

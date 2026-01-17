@@ -4,8 +4,9 @@ from dataclasses import dataclass
 from typing import Dict, Iterable
 
 from textual.app import App, ComposeResult
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.message import Message
-from textual.widgets import TabbedContent, TabPane, RichLog
+from textual.widgets import Label, RichLog
 
 
 @dataclass(frozen=True)
@@ -15,9 +16,31 @@ class _Stream:
 
 
 class LogMux(App):
-    """Terminal log multiplexer (tabs). Start it with `run_async()`."""
+    """Terminal log multiplexer (panes). Start it with `run_async()`."""
     CSS = """
-    RichLog { height: 1fr; }
+    Horizontal.log-grid {
+        height: 100%;
+    }
+
+    VerticalScroll.log-column {
+        width: 1fr;
+        height: 100%;
+    }
+
+    .log-pane {
+        border: round $surface;
+        padding: 0 1;
+        margin: 1 0;
+    }
+
+    .log-title {
+        text-style: bold;
+        padding: 0 0 1 0;
+    }
+
+    .log-pane RichLog {
+        height: 10;
+    }
     """
 
     class Line(Message):
@@ -43,11 +66,23 @@ class LogMux(App):
         return "s_" + "".join(out)
 
     def compose(self) -> ComposeResult:
-        with TabbedContent():
-            for stream_name, meta in self._streams.items():
-                with TabPane(meta.title, id=meta.tab_id):
-                    # RichLog is made for realtime append via .write() :contentReference[oaicite:1]{index=1}
-                    yield RichLog(id=f"log_{meta.tab_id}", wrap=True, highlight=False, markup=False)
+        stream_items = list(self._streams.items())
+        left_items = stream_items[::2]
+        right_items = stream_items[1::2]
+
+        with Horizontal(classes="log-grid"):
+            with VerticalScroll(classes="log-column"):
+                for stream_name, meta in left_items:
+                    with Vertical(id=f"pane_{meta.tab_id}", classes="log-pane"):
+                        yield Label(meta.title, classes="log-title")
+                        # RichLog is made for realtime append via .write() :contentReference[oaicite:1]{index=1}
+                        yield RichLog(id=f"log_{meta.tab_id}", wrap=True, highlight=False, markup=False)
+            with VerticalScroll(classes="log-column"):
+                for stream_name, meta in right_items:
+                    with Vertical(id=f"pane_{meta.tab_id}", classes="log-pane"):
+                        yield Label(meta.title, classes="log-title")
+                        # RichLog is made for realtime append via .write() :contentReference[oaicite:1]{index=1}
+                        yield RichLog(id=f"log_{meta.tab_id}", wrap=True, highlight=False, markup=False)
 
     def write(self, stream: str, text: str) -> None:
         """Thread-safe-ish entry point: post a message, UI updates happen in app loop."""
@@ -60,3 +95,8 @@ class LogMux(App):
             return
         log = self.query_one(f"#log_{meta.tab_id}", RichLog)
         log.write(msg.text)  # appends to the log :contentReference[oaicite:2]{index=2}
+        try:
+            # Ensure latest message is visible even in small windows
+            log.scroll_end(animate=False)
+        except Exception:
+            pass
