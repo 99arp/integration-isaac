@@ -109,11 +109,43 @@ local carter(i) = {
   speed: 1.0,
 };
 
-local forest() = {
+// forest.jsonnet
+local forest () = {
   type: "forest",
-  density: 0.5,
+  terrain_path: "/World/GroundPlane/geom",
+  root_path: "/FormGroup/Forest",
+
+  max_slope_deg: 30,
+  tile_target_count: 100,
+  oversample_factor: 1.6,
+
+  canopy_density_per_m2: 0.02,
+  canopy_min_spacing_m: 4.0,
+  canopy_random_yaw: false,
+  canopy_jitter_range_m: [0.85, 1.15],
+  canopy_height_range_m: [10, 30],
+
   area_size: [20, 20],
+
+  river_path: "/World/River",
+  river_exclusion_dist: 10.0,
+  prototype_root: "Prototypes",
+  instancer_path: "Instancer",
+
+
+  glades: [
+    { center: [5, 5], radius: 3 },
+    { center: [15, 15], radius: 2 },
+  ],
+
+  tree_models: [
+    // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Eastern_Hemlock.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Honey_Locust.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Largetooth_Aspen.usd",
+    // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Red_Ash.usd",
+  ],
 };
+
 
 
 

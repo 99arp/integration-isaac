@@ -17,7 +17,7 @@ from .objects.sensors.camera import CameraSensor
 from .objects.vegetation import Forest
 from .core.default_scene_manager import DefaultSceneManager
 from pegasus.simulator.logic.vehicle_manager import VehicleManager
-
+from .objects.forest_config import ForestConfig, forest_config_from_dict
 class Spawner:
 
     def __init__(self, config):
@@ -262,8 +262,6 @@ class Spawner:
 
     async def spawn_forest(self, forest_config):
         warn("Spawning forest")
-        density = forest_config.get("density", 0.5)
-        area_size = forest_config.get("area_size", [10, 10])
-        terrain_path = "/World/GroundPlane"
-        forest = Forest(terrain_path=terrain_path, density=density, area_size=area_size)
+        forest_config = forest_config_from_dict(forest_config)
+        forest = Forest(forest_config=forest_config)
         
