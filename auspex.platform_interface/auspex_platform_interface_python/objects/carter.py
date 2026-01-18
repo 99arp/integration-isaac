@@ -8,7 +8,7 @@ from typing import Optional, Sequence
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-import carb
+from ..utils.terminal_logger import info, warn
 import omni.client
 import omni.usd
 from pxr import Gf, UsdGeom
@@ -58,7 +58,7 @@ class CarterRobot:
 		self._prim_path = f"/World/Carter/{prefix}/nova_carter"
 
 		resolved_usd = self._select_usd_path(usd_path)
-		carb.log_warn(f"[CarterRobot] Spawning at {self._prim_path} using {resolved_usd}")
+		warn(f"[CarterRobot] Spawning at {self._prim_path} using {resolved_usd}")
 
 		# Manually load the USD reference first
 		stage = omni.usd.get_context().get_stage()

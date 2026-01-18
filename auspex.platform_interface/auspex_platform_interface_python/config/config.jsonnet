@@ -109,6 +109,12 @@ local carter(i) = {
   speed: 1.0,
 };
 
+local forest() = {
+  type: "forest",
+  density: 0.5,
+  area_size: [20, 20],
+};
+
 
 
 {
@@ -120,5 +126,6 @@ local carter(i) = {
     drones: [drone(i) for i in std.range(1, num_drones)],
     people: [people(i) for i in std.range(1, num_people)],
     carters: [carter(i) for i in std.range(1, num_carters)],
+    forest: forest(),
   },
 }

@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-import carb
+from .utils.terminal_logger import warn, info
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
 
 from .objects.drone import Drone
@@ -14,13 +14,14 @@ from .objects.carter_controller import SimpleCarterController
 from .objects.people import Person
 from .objects.people_controller import SimplePeopleController
 from .objects.sensors.camera import CameraSensor
+from .objects.vegetation import Forest
 from .core.default_scene_manager import DefaultSceneManager
 from pegasus.simulator.logic.vehicle_manager import VehicleManager
 
 class Spawner:
 
     def __init__(self, config):
-        carb.log_warn("Spawner initialized")
+        warn("Spawner initialized")
         self.config = config
         self.pegasus_interface = PegasusInterface() # First init in spawn_drones
         self._pegasus_ready = False
@@ -31,13 +32,14 @@ class Spawner:
         self._drone_configs = self.config.get("objects", {}).get("drones", [])
         self._people_configs = self.config.get("objects", {}).get("people", [])
         self._carter_configs = self.config.get("objects", {}).get("carters", [])
+        self._forest_config = self.config.get("objects", {}).get("forest", {})
         self._px4_dir = self.config.get("px4_dir", None)
         self._default_scene_manager = DefaultSceneManager(config_loader=self.config)
         self.spawned_drones = []
 
         # Log viewer subprocess management
         self._log_viewer_process: Optional[subprocess.Popen] = None
-        self._start_log_viewer()
+        #self._start_log_viewer()
 
     def _get_log_ports(self) -> list[int]:
         """Extract px4_log_zmq_port from each drone config."""
@@ -55,7 +57,7 @@ class Spawner:
 
         ports = self._get_log_ports()
         if not ports:
-            carb.log_warn("[Spawner] No px4_log_zmq_port configured, log viewer not started")
+            warn("[Spawner] No px4_log_zmq_port configured, log viewer not started")
             return
 
         # Path to the viewer script
@@ -63,7 +65,7 @@ class Spawner:
         viewer_script = utils_dir / "logmux_zmq_viewer.py"
 
         if not viewer_script.exists():
-            carb.log_error(f"[Spawner] Log viewer script not found: {viewer_script}")
+            warn(f"[Spawner] Log viewer script not found: {viewer_script}")
             return
 
         # Build command with ports
@@ -84,16 +86,16 @@ class Spawner:
                     term_cmd,
                     start_new_session=True,
                 )
-                carb.log_info(f"[Spawner] Started log viewer (PID {self._log_viewer_process.pid}) on ports {ports}")
+                info(f"[Spawner] Started log viewer (PID {self._log_viewer_process.pid}) on ports {ports}")
                 return
             except FileNotFoundError:
                 continue
             except Exception as e:
-                carb.log_warn(f"[Spawner] Terminal {term_cmd[0]} failed: {e}")
+                warn(f"[Spawner] Terminal {term_cmd[0]} failed: {e}")
                 continue
 
         # Fallback: run without a visible terminal (logs still work, just no UI)
-        carb.log_warn("[Spawner] No terminal found, running log viewer in background (no UI)")
+        warn("[Spawner] No terminal found, running log viewer in background (no UI)")
         cmd = [
             sys.executable,
             str(viewer_script),
@@ -109,9 +111,9 @@ class Spawner:
                 start_new_session=True,  # Creates new process group
                 cwd=str(utils_dir),  # Run from utils dir so relative imports work
             )
-            carb.log_info(f"[Spawner] Started log viewer (PID {self._log_viewer_process.pid}) on ports {ports}")
+            info(f"[Spawner] Started log viewer (PID {self._log_viewer_process.pid}) on ports {ports}")
         except Exception as e:
-            carb.log_error(f"[Spawner] Failed to start log viewer: {e}")
+            warn(f"[Spawner] Failed to start log viewer: {e}")
             self._log_viewer_process = None
 
     def _stop_log_viewer(self) -> None:
@@ -123,9 +125,9 @@ class Spawner:
                 check=False,
                 capture_output=True,
             )
-            carb.log_info("[Spawner] Log viewer stopped")
+            info("[Spawner] Log viewer stopped")
         except Exception as e:
-            carb.log_warn(f"[Spawner] Error stopping log viewer: {e}")
+            warn(f"[Spawner] Error stopping log viewer: {e}")
 
         self._log_viewer_process = None
 
@@ -144,10 +146,11 @@ class Spawner:
             self._default_scene_manager.load_default_scene()
             await self._ensure_pegasus_ready()
             # await self.spawn_drones(self._drone_configs)
-            await self.spawn_people(self._people_configs)
-            await self.spawn_carters(self._carter_configs)
+            # await self.spawn_people(self._people_configs)
+            # await self.spawn_carters(self._carter_configs)
+            await self.spawn_forest(self.config.get("objects", {}).get("forest", {}))
         except Exception as e:
-            carb.log_error(f"Spawner PLAY failed: {e}")
+            warn(f"Spawner PLAY failed: {e}")
 
     def on_play(self):
         if self._spawn_started and not (self._spawn_task and self._spawn_task.done()):
@@ -160,10 +163,10 @@ class Spawner:
         if self._play_task is None or self._play_task.done():
             self._play_task = asyncio.ensure_future(self._on_play_async())
     def on_stop(self):
-        carb.log_warn("Stop event received")
+        warn("Stop event received")
 
     def on_pause(self):
-        carb.log_warn("Pause event received")
+        warn("Pause event received")
     
     def shutdown(self):
         # Stop the log viewer first
@@ -174,7 +177,7 @@ class Spawner:
                 drone.destroy()
              
         except Exception as e:
-            print(f"VehicleManager cleanup error: {e}")
+            warn(f"VehicleManager cleanup error: {e}")
 
         self.pegasus_interface.world.clear_all_callbacks()
         self._default_scene_manager.cleanup()
@@ -189,7 +192,7 @@ class Spawner:
         self._spawn_task = asyncio.current_task()
         self._spawn_started = True
         
-        carb.log_warn(f"Spawning {len(drone_configs)} drones")
+        warn(f"Spawning {len(drone_configs)} drones")
         for drone_cfg in drone_configs:
             name = drone_cfg.get("name")
             position = drone_cfg.get("position", [0.0, 0.0, 0.0])
@@ -204,7 +207,7 @@ class Spawner:
         self._spawn_complete = True
 
     async def spawn_people(self, person_configs):
-        carb.log_warn(f"Spawning {len(person_configs)} people")
+        warn(f"Spawning {len(person_configs)} people")
         for person_cfg in person_configs:
             stage_prefix = person_cfg.get("stage_prefix")
             position = person_cfg.get("init_pos", [0.0, 0.0, 0.0])
@@ -230,7 +233,7 @@ class Spawner:
         if not carter_configs:
             return
 
-        carb.log_warn(f"Spawning {len(carter_configs)} carters")
+        warn(f"Spawning {len(carter_configs)} carters")
         for carter_cfg in carter_configs:
             stage_prefix = carter_cfg.get("stage_prefix")
             position = carter_cfg.get("init_pos", [0.0, 0.0, 0.0])
@@ -257,3 +260,10 @@ class Spawner:
 
         await self.pegasus_interface.world.reset_async()
 
+    async def spawn_forest(self, forest_config):
+        warn("Spawning forest")
+        density = forest_config.get("density", 0.5)
+        area_size = forest_config.get("area_size", [10, 10])
+        terrain_path = "/World/GroundPlane"
+        forest = Forest(terrain_path=terrain_path, density=density, area_size=area_size)
+        
