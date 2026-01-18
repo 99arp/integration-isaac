@@ -9,6 +9,8 @@ import carb
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
 
 from .objects.drone import Drone
+from .objects.carter import CarterRobot
+from .objects.carter_controller import SimpleCarterController
 from .objects.people import Person
 from .objects.people_controller import SimplePeopleController
 from .objects.sensors.camera import CameraSensor
@@ -28,6 +30,7 @@ class Spawner:
         self._spawn_complete = False
         self._drone_configs = self.config.get("objects", {}).get("drones", [])
         self._people_configs = self.config.get("objects", {}).get("people", [])
+        self._carter_configs = self.config.get("objects", {}).get("carters", [])
         self._px4_dir = self.config.get("px4_dir", None)
         self._default_scene_manager = DefaultSceneManager(config_loader=self.config)
         self.spawned_drones = []
@@ -142,6 +145,7 @@ class Spawner:
             await self._ensure_pegasus_ready()
             # await self.spawn_drones(self._drone_configs)
             await self.spawn_people(self._people_configs)
+            await self.spawn_carters(self._carter_configs)
         except Exception as e:
             carb.log_error(f"Spawner PLAY failed: {e}")
 
@@ -220,5 +224,36 @@ class Spawner:
                 controller.set_targets(targets, loop=loop, speed=speed)
 
             
+        await self.pegasus_interface.world.reset_async()
+
+    async def spawn_carters(self, carter_configs):
+        if not carter_configs:
+            return
+
+        carb.log_warn(f"Spawning {len(carter_configs)} carters")
+        for carter_cfg in carter_configs:
+            stage_prefix = carter_cfg.get("stage_prefix")
+            position = carter_cfg.get("init_pos", [0.0, 0.0, 0.0])
+            yaw = carter_cfg.get("init_yaw", 0.0)
+            usd_path = carter_cfg.get("usd_path")
+
+            controller = SimpleCarterController(default_speed=carter_cfg.get("speed", 1.0))
+            CarterRobot(
+                stage_prefix=stage_prefix,
+                init_pos=position,
+                init_yaw=yaw,
+                usd_path=usd_path,
+                controller=controller,
+                max_linear_speed=carter_cfg.get("max_linear_speed", 1.0),
+                max_angular_speed=carter_cfg.get("max_angular_speed", 2.0),
+                arrival_tolerance=carter_cfg.get("arrival_tolerance", 0.2),
+            )
+
+            targets = carter_cfg.get("targets")
+            if targets:
+                loop = bool(carter_cfg.get("loop", True))
+                speed = carter_cfg.get("speed", 1.0)
+                controller.set_targets(targets, loop=loop, speed=speed)
+
         await self.pegasus_interface.world.reset_async()
 

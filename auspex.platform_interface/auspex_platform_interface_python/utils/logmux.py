@@ -96,7 +96,6 @@ class LogMux(App):
         log = self.query_one(f"#log_{meta.tab_id}", RichLog)
         log.write(msg.text)  # appends to the log :contentReference[oaicite:2]{index=2}
         try:
-            # Ensure latest message is visible even in small windows
             log.scroll_end(animate=False)
         except Exception:
             pass

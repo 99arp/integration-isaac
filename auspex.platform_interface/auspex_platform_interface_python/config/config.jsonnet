@@ -2,11 +2,14 @@
 
 local num_drones = 5;     // Number of drones to spawn
 local num_people = 5;    // Number of people to spawn
+local num_carters = 2;   // Number of Carter robots to spawn
 local base_port = 5555;    // Drone_1 camera -> 5555, Drone_2 camera -> 5556, ...
 local base_log_port = 6000; // Per-drone PX4 log ZMQ base port (Drone_1 -> 6001, etc.)
 local spacing   = 2.0;     // meters between drones
 local cols      = 2;       // grid columns (2 gives: (0,0), (2,0), (0,2), (2,2), ...)
 local z_height  = 1.0;
+local carter_rect_w = 2.5;
+local carter_rect_h = 1.5;
 local people_rect_w = 2.0;
 local people_rect_h = 1.5;
 
@@ -96,6 +99,17 @@ local people(i) = {
   speed: 1.0,
 };
 
+local carter(i) = {
+  stage_prefix: "Carter_" + std.toString(i),
+  init_pos: [i * 2.0, -2.0, 0.0],
+  init_yaw: 0.0,
+  usd_path: null,
+  targets: rect_targets([i * 2.0, -2.0], carter_rect_w, carter_rect_h, 0.0),
+  loop: true,
+  speed: 1.0,
+};
+
+
 
 {
   spawn_objects: { on_play: true },
@@ -105,5 +119,6 @@ local people(i) = {
   objects: {
     drones: [drone(i) for i in std.range(1, num_drones)],
     people: [people(i) for i in std.range(1, num_people)],
+    carters: [carter(i) for i in std.range(1, num_carters)],
   },
 }
