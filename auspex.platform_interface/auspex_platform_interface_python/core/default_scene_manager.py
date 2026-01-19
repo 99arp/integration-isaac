@@ -7,6 +7,7 @@
 # license agreement from NVIDIA CORPORATION is strictly prohibited.
 #
 
+import asyncio
 from typing import List
 from isaacsim.core.api.world import World
 from isaacsim.core.prims import SingleXFormPrim
@@ -21,6 +22,8 @@ from dataclasses import dataclass
 from ..utils.terminal_logger import warn
 import omni.kit.commands
 
+from omni.kit.environment.core import import_environment, SkyType, SkyHelper, EnvironmentProperties, get_sunstudy_player
+
 from .materials import (
     FloorMaterialConfig,
     bind_material_to_prim,
@@ -31,12 +34,11 @@ from .materials import (
 
 @dataclass 
 class FloorMaterialProperties:
-    diffuse_texture = "/home/qnc/Downloads/forrest_ground_01_4k.blend/textures/forrest_ground_01_diff_4k.jpg"
-    roughness_texture = "/home/qnc/Downloads/forrest_ground_01_4k.blend/textures/forrest_ground_01_rough_4k.jpg"
-    normal_texture = "/home/qnc/Downloads/forrest_ground_01_4k.blend/textures/forrest_ground_01_nor_dx_4k.png"
-    tiling = (1.0, 1.0)
+    diff  = "/home/qnc/Downloads/forest_floor_4k/textures/forest_floor_diff_4k.png"
+    rough = "/home/qnc/Downloads/forest_floor_4k/textures/forest_floor_rough_4k.png"
+    norm  = "/home/qnc/Downloads/forest_floor_4k/textures/forest_floor_nor_dx_4k.png"
+    tiling = (2.0, 2.0)
     material_path = "/World/Looks/ForestFloor_OmniPBR"
-
 
 
 
@@ -77,10 +79,13 @@ class DefaultSceneManager:
         self.create_and_bind_material()
         
         # Add lighting
-        self._add_light_to_stage()
+        # self._add_light_to_stage()
         
         # Setup sun light
-        self._setup_sun()
+        #self._setup_sun(angle_deg=1.2, intensity=4000.0, az_deg=11.0, el_deg=45.0)
+        
+        # Setup dynamic sky
+        asyncio.ensure_future(self.setup_dynamic_sky())
         
         # Enable physics if configured
         if self._config_loader and self._config_loader.get('default_scene.physics_enabled', True):
@@ -230,9 +235,9 @@ class DefaultSceneManager:
         self._clean_ground_plane_material_bindings(ground_root)
 
         cfg = FloorMaterialConfig(
-            diffuse_texture=props.diffuse_texture,
-            roughness_texture=props.roughness_texture,
-            normal_texture=getattr(props, "normal_texture", None),
+            diffuse_texture=props.diff,
+            roughness_texture=props.rough,
+            normal_texture=getattr(props, "norm", None),
             tiling=(float(props.tiling[0]), float(props.tiling[1])),
             material_path=getattr(props, "material_path", "/World/Looks/FloorMaterial"),
         )
@@ -303,3 +308,106 @@ class DefaultSceneManager:
         if not inp:
             inp = shader.CreateInput(name, type_name)
         inp.Set(value)
+        
+    
+    async def setup_dynamic_sky(
+        self,
+        sky_url: str = "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Skies/Dynamic/ClearSky.usd",
+
+        # weather look
+        cloud_coverage: float = 0.4,    # 0..1
+        haze: float = 0.8,              # ~0..1
+        cumulus_enabled: bool = False,
+
+        # optional sunstudy params (these affect the procedural sky)
+        current_date: str | None = None,     # "YYYY-MM-DD"
+        current_time_h: float | None = 9.0, # hours 0..24
+        latitude: float | None = None,
+        longitude: float | None = None,
+        north_orientation_deg: float | None = None,
+
+        # keep YOUR sun, kill environment’s sun light
+        disable_env_sun_light: bool = True,
+
+        # stop sunstudy playback so it doesn't keep changing things
+        stop_sunstudy: bool = True,
+    ):
+        usd_context = omni.usd.get_context()
+        stage = usd_context.get_stage()
+
+        # (optional) check url exists
+        result, _ = omni.client.stat(sky_url)
+        if result != omni.client.Result.OK:
+            carb.log_error(f"[Env] File not reachable: {sky_url}")
+            return False
+
+        file_type = SkyHelper.get_env_file_type(sky_url)
+        import_environment(file_type, sky_url)
+
+        # IMPORTANT: wait a frame so /Environment exists
+        await omni.kit.app.get_app().next_update_async()
+
+        stage = usd_context.get_stage()
+
+        # Apply weather controls (these paths are defined by EnvironmentProperties)
+        self._set_env_attr(stage, EnvironmentProperties.CLOUD_COVERAGE, float(cloud_coverage), Sdf.ValueTypeNames.Float)
+        self._set_env_attr(stage, EnvironmentProperties.HAZE, float(haze), Sdf.ValueTypeNames.Float)
+        self._set_env_attr(stage, EnvironmentProperties.CUMULUS_ENABLED, bool(cumulus_enabled), Sdf.ValueTypeNames.Bool)
+
+        # Apply date/time/location either via SunstudyPlayer (nice) or direct USD props (fallback)
+        player = get_sunstudy_player()
+        if stop_sunstudy and player:
+            player.stop()
+
+        if player:
+            # SunstudyPlayer documents: current_date is "year-month-day", current_time is "hours" :contentReference[oaicite:2]{index=2}
+            if current_date is not None:
+                player.current_date = str(current_date)
+            if current_time_h is not None:
+                player.current_time = float(current_time_h)
+            if latitude is not None:
+                player.latitude = float(latitude)
+            if longitude is not None:
+                player.longitude = float(longitude)
+            if north_orientation_deg is not None:
+                player.north_orientation = float(north_orientation_deg)
+        else:
+            # Fallback to writing USD properties directly
+            if current_date is not None:
+                self._set_env_attr(stage, EnvironmentProperties.DATE, str(current_date), Sdf.ValueTypeNames.String)
+            if current_time_h is not None:
+                self._set_env_attr(stage, EnvironmentProperties.TIME_CURRENT, float(current_time_h), Sdf.ValueTypeNames.Float)
+            if latitude is not None:
+                self._set_env_attr(stage, EnvironmentProperties.LATITUDE, float(latitude), Sdf.ValueTypeNames.Float)
+            if longitude is not None:
+                self._set_env_attr(stage, EnvironmentProperties.LONGITUDE, float(longitude), Sdf.ValueTypeNames.Float)
+            if north_orientation_deg is not None:
+                self._set_env_attr(stage, EnvironmentProperties.NORTH_ORIENTATION, float(north_orientation_deg), Sdf.ValueTypeNames.Float)
+
+        # Kill any DistantLight that the imported environment put under /Environment
+        if disable_env_sun_light:
+            for prim in stage.Traverse():
+                p = prim.GetPath().pathString
+                if p.startswith("/Environment") and prim.GetTypeName() == "DistantLight":
+                    UsdLux.DistantLight(prim).GetIntensityAttr().Set(0.0)
+                    UsdGeom.Imageable(prim).MakeInvisible()
+
+        return True
+                
+
+    def _set_env_attr(self,stage, prop_path: str, value, value_type):
+        """
+        prop_path examples from EnvironmentProperties:
+        "/Environment.weather:cloud_coverage"
+        "/Environment.weather:haze"
+        "/Environment.location:latitude"
+        """
+        prim_path, attr_name = prop_path.split(".", 1)   # "/Environment", "weather:cloud_coverage"
+        prim = stage.GetPrimAtPath(prim_path)
+        if not prim or not prim.IsValid():
+            prim = stage.DefinePrim(prim_path, "Xform")
+
+        attr = prim.GetAttribute(attr_name)
+        if not attr:
+            attr = prim.CreateAttribute(attr_name, value_type)
+        attr.Set(value)

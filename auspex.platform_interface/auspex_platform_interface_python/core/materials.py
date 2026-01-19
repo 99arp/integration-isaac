@@ -28,7 +28,7 @@ class FloorMaterialConfig:
     # World-planar UV generation parameters
     write_world_planar_uvs: bool = True
     uv_primvar_name: str = "st"
-    uv_tile_size_m: float = 5.0
+    uv_tile_size_m: float = 4.1
 
 
 def clear_material_bindings_in_session(stage: Usd.Stage, root_prim: Usd.Prim) -> None:
@@ -90,8 +90,6 @@ def ensure_world_planar_st(
     primvar_name: str = "st",
     log: Optional[LogFn] = None,
 ) -> None:
-    """Write world-space planar UVs (XY) to a Mesh as a vertex primvar."""
-
     mesh = UsdGeom.Mesh(mesh_prim)
 
     mpu = float(UsdGeom.GetStageMetersPerUnit(stage) or 1.0)
@@ -99,8 +97,7 @@ def ensure_world_planar_st(
 
     pts_local = np.array(mesh.GetPointsAttr().Get(), dtype=np.float64)
     if pts_local.size == 0:
-        if log:
-            log(f"[Floor] mesh has no points: {mesh_prim.GetPath()}")
+        if log: log(f"[Floor] mesh has no points: {mesh_prim.GetPath()}")
         return
 
     cache = UsdGeom.XformCache(Usd.TimeCode.Default())
@@ -109,21 +106,23 @@ def ensure_world_planar_st(
     pts_world = np.empty_like(pts_local)
     for i, p in enumerate(pts_local):
         w = M.Transform(Gf.Vec3d(float(p[0]), float(p[1]), float(p[2])))
-        pts_world[i, 0] = w[0]
-        pts_world[i, 1] = w[1]
-        pts_world[i, 2] = w[2]
+        pts_world[i] = (w[0], w[1], w[2])
 
     u = (pts_world[:, 0] / tile_su) * float(tiling[0])
     v = (pts_world[:, 1] / tile_su) * float(tiling[1])
 
     pv = UsdGeom.PrimvarsAPI(mesh)
-    st = pv.CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.faceVarying)
+
+    # If you previously authored a bad "st", rip it out first
+    old = pv.GetPrimvar(primvar_name)
+    if old:
+        pv.RemovePrimvar(primvar_name)
+
+    st = pv.CreatePrimvar(primvar_name, Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
     st.Set(Vt.Vec2fArray([Gf.Vec2f(float(ui), float(vi)) for ui, vi in zip(u, v)]))
 
     if log:
-        log(
-            f"[Floor] wrote WORLD {primvar_name} UVs | tile_size_m={tile_size_m} tiling={tiling}"
-        )
+        log(f"[Floor] wrote WORLD {primvar_name} UVs | tile_size_m={tile_size_m} tiling={tiling} | N={len(u)}")
 
 
 def create_preview_surface_material(
