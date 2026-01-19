@@ -5,9 +5,14 @@ from __future__ import annotations
 from typing import Iterable, Optional, Sequence
 
 import numpy as np
+import rclpy 
+from geometry_msgs.msg import PoseStamped
+
+from std_msgs.msg import Float32MultiArray
 
 from pegasus.simulator.logic.people.person_controller import PersonController
 
+from ..utils.terminal_logger import warn
 
 class SimplePeopleController(PersonController):
 	"""Minimal controller that sends a person to target positions."""
@@ -21,10 +26,17 @@ class SimplePeopleController(PersonController):
 		self._loop_positions: list[np.ndarray] = []
 		self._loop_enabled: bool = False
 		self._loop_speed: float = self._default_speed
+		
 
+
+  
+    
 	def initialize(self, person) -> None:
 		self._person = person
-
+		self._node = rclpy.create_node(f"people_controller_{self._person.ros_topic_identifier}")
+		self.pose_publisher = self._node.create_publisher(PoseStamped, f"/{self._person.ros_topic_identifier}/pose", 10)
+		self.target_subscriber = self._node.create_subscription(Float32MultiArray, f"/{self._person.ros_topic_identifier}/set_target", self.target_callback, 10)
+  
 	def start(self) -> None:
 		return
 
@@ -73,7 +85,21 @@ class SimplePeopleController(PersonController):
 	def update(self, dt: float) -> None:
 		if self._person is None:
 			return
-
+		# spin once, maybe needs a single thread executor
+		rclpy.spin_once(self._node, timeout_sec=0.0)
+  
+  
+		# publish current pose 
+  
+		msg = PoseStamped()
+		msg.header.stamp = self._node.get_clock().now().to_msg()
+		msg.header.frame_id = "world" 
+		msg.pose.position.x = float(self._person.state.position[0])
+		msg.pose.position.y = float(self._person.state.position[1])
+		msg.pose.position.z = float(self._person.state.position[2])
+		msg.pose.orientation.w = 1.0 # no yaw yet
+		self.pose_publisher.publish(msg)
+  
 		if self._pending_target is not None:
 			target, speed = self._pending_target
 			self._person.update_target_position(target.tolist(), walk_speed=speed)
@@ -108,3 +134,11 @@ class SimplePeopleController(PersonController):
 
 	def update_state(self, state) -> None:
 		return
+
+	def target_callback(self, msg: Float32MultiArray) -> None:
+		if len(msg.data) < 3:
+			warn(f"Received invalid target message with {len(msg.data)} elements")
+			return
+		warn(f"Received new target for person {self._person.ros_topic_identifier}: {msg.data[0:3]}")
+		position = msg.data[0:3]
+		self.enqueue_targets([position])

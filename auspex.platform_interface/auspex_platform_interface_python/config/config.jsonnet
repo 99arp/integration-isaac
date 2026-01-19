@@ -95,7 +95,7 @@ local people(i) = {
   character_name: "male_adult_police_04",
   init_pos: [i * 1.0, 0.0, 0.0],
   targets: rect_targets([i * 1.0, 0.0], people_rect_w, people_rect_h, 0.0),
-  loop: true,
+  loop: false,
   speed: 1.0,
 };
 
@@ -105,7 +105,7 @@ local carter(i) = {
   init_yaw: 0.0,
   usd_path: null,
   targets: rect_targets([i * 2.0, -2.0], carter_rect_w, carter_rect_h, 0.0),
-  loop: true,
+  loop: false,
   speed: 1.0,
 };
 

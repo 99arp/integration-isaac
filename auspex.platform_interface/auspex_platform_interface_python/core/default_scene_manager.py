@@ -38,7 +38,7 @@ class FloorMaterialProperties:
     rough = "/home/qnc/Downloads/forest_floor_4k/textures/forest_floor_rough_4k.png"
     norm  = "/home/qnc/Downloads/forest_floor_4k/textures/forest_floor_nor_dx_4k.png"
     tiling = (2.0, 2.0)
-    material_path = "/World/Looks/ForestFloor_OmniPBR"
+    material_path = "/World/Looks/ForestFloorUSDPreviewSurface"
 
 
 
@@ -57,6 +57,7 @@ class DefaultSceneManager:
         self._light = None
         self._loaded_objects = []
         self._stage = None
+    
         
         
     def load_default_scene(self) -> List:
@@ -69,7 +70,7 @@ class DefaultSceneManager:
         
         # Clear any existing stage
         create_new_stage()
-        self._stage = stage = omni.usd.get_context().get_stage()
+        self._stage =  omni.usd.get_context().get_stage()
         
         # Reset loaded objects
         self._loaded_objects = []
@@ -86,7 +87,7 @@ class DefaultSceneManager:
         
         # Setup dynamic sky
         asyncio.ensure_future(self.setup_dynamic_sky())
-        
+        self.tame_environment_lights(self._stage, dome_intensity=0.2, dome_exposure=-1.0)
         # Enable physics if configured
         if self._config_loader and self._config_loader.get('default_scene.physics_enabled', True):
             self._setup_physics()
@@ -411,3 +412,20 @@ class DefaultSceneManager:
         if not attr:
             attr = prim.CreateAttribute(attr_name, value_type)
         attr.Set(value)
+    
+    def tame_environment_lights(self, stage, dome_intensity=0.4, dome_exposure=-1.0, kill_env_distant=True):
+        for prim in stage.Traverse():
+            p = prim.GetPath().pathString
+            if not p.startswith("/Environment"):
+                continue
+
+            t = prim.GetTypeName()
+
+            if t == "DomeLight":
+                light = UsdLux.LightAPI(prim)
+                light.GetIntensityAttr().Set(float(dome_intensity))
+                light.GetExposureAttr().Set(float(dome_exposure))
+
+            if kill_env_distant and t == "DistantLight":
+                light = UsdLux.LightAPI(prim)
+                light.GetIntensityAttr().Set(0.0)

@@ -110,6 +110,9 @@ class Person:
         # Add the animation graph to the agent, such that it can move around
         self.character_graph = None
         self.add_animation_graph_to_agent()
+        
+        # Identifier used for ROS topics
+        self.ros_topic_identifier = self._stage_prefix.split("/")[-1]
 
         # Set the controller for the person if any and initialize it
         self._controller = controller
@@ -134,6 +137,8 @@ class Person:
         # Add a callback to start/stop of the simulation once the play/stop button is hit
         self._world.add_timeline_callback(self._stage_prefix + "/start_stop_sim", self.sim_start_stop)
 
+
+        
     @property
     def state(self):
         """The state of the person.

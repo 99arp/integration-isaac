@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Optional, Tuple
 
+from cv2 import norm
 import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
@@ -157,7 +158,8 @@ def create_preview_surface_material(
         st_path = config.material_path + "/stReader"
         st_reader = UsdShade.Shader.Define(stage, st_path)
         st_reader.CreateIdAttr("UsdPrimvarReader_float2")
-        st_reader.CreateInput("varname", Sdf.ValueTypeNames.Token).Set(config.uv_primvar_name)
+        st_reader.CreateInput("varname", Sdf.ValueTypeNames.String).Set(config.uv_primvar_name)
+
         st_reader.CreateOutput("result", Sdf.ValueTypeNames.Float2)
 
         def make_uvtex(name: str, file_path: str, colorspace: str) -> str:
@@ -208,6 +210,7 @@ def create_preview_surface_material(
             # Decode + flip (DX)
             norm.CreateInput("scale", Sdf.ValueTypeNames.Float4).Set(Gf.Vec4f( 2.0, -2.0,  2.0, 1.0))
             norm.CreateInput("bias",  Sdf.ValueTypeNames.Float4).Set(Gf.Vec4f(-1.0,  1.0, -1.0, 0.0))
+
 
             norm.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
 

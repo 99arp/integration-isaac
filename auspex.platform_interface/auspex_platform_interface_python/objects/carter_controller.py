@@ -5,6 +5,11 @@ from __future__ import annotations
 from typing import Iterable, Optional, Sequence
 
 import numpy as np
+import rclpy 
+from geometry_msgs.msg import PoseStamped
+
+from std_msgs.msg import Float32MultiArray
+from ..utils.terminal_logger import warn
 
 
 class SimpleCarterController:
@@ -21,6 +26,9 @@ class SimpleCarterController:
 
 	def initialize(self, robot) -> None:
 		self._robot = robot
+		self._node = rclpy.create_node(f"carter_controller_{self._robot.ros_topic_identifier}")
+		self.pose_publisher = self._node.create_publisher(PoseStamped, f"/{self._robot.ros_topic_identifier}/pose", 10)
+		self.target_subscriber = self._node.create_subscription(Float32MultiArray, f"/{self._robot.ros_topic_identifier}/set_target", self.target_callback, 10)
 
 	def set_target(self, position: Sequence[float], speed: Optional[float] = None) -> None:
 		spd = self._default_speed if speed is None else float(speed)
@@ -60,7 +68,19 @@ class SimpleCarterController:
 	def update(self, dt: float) -> None:
 		if self._robot is None:
 			return
-
+		rclpy.spin_once(self._node, timeout_sec=0.0)
+  
+		pos = self._robot.get_position()   # returns np.array([x,y,z])
+		yaw = self._robot.get_yaw()
+		msg = PoseStamped()
+		msg.header.stamp = self._node.get_clock().now().to_msg()
+		msg.header.frame_id = "world" 
+		msg.pose.position.x = float(pos[0])
+		msg.pose.position.y = float(pos[1])
+		msg.pose.position.z = float(pos[2])
+		msg.pose.orientation.w = 1.0 # no yaw yet
+		self.pose_publisher.publish(msg)
+  
 		if self._pending_target is not None:
 			target, speed = self._pending_target
 			self._robot.set_target_position(target.tolist(), speed=speed)
@@ -92,3 +112,11 @@ class SimpleCarterController:
 			target, speed = self._queue[0]
 
 		self._robot.set_target_position(target.tolist(), speed=speed)
+
+	def target_callback(self, msg: Float32MultiArray) -> None:
+		if len(msg.data) < 3:
+			warn(f"Received invalid target message with {len(msg.data)} elements")
+			return
+		warn(f"Received new target for person {self._robot.ros_topic_identifier}: {msg.data[0:3]}")
+		position = msg.data[0:3]
+		self.enqueue_targets([position])

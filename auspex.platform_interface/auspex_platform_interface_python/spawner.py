@@ -18,6 +18,9 @@ from .objects.vegetation import Forest
 from .core.default_scene_manager import DefaultSceneManager
 from pegasus.simulator.logic.vehicle_manager import VehicleManager
 from .objects.forest_config import ForestConfig, forest_config_from_dict
+
+import rclpy
+
 class Spawner:
 
     def __init__(self, config):
@@ -36,7 +39,10 @@ class Spawner:
         self._px4_dir = self.config.get("px4_dir", None)
         self._default_scene_manager = DefaultSceneManager(config_loader=self.config)
         self.spawned_drones = []
-
+        try:
+            rclpy.init()
+        except Exception:
+            warn("RCLPY already initialized")
         # Log viewer subprocess management
         self._log_viewer_process: Optional[subprocess.Popen] = None
         #self._start_log_viewer()
@@ -76,8 +82,6 @@ class Spawner:
         # Support common Linux terminals
         terminal_cmds = [
             ["gnome-terminal", "--", "bash", "-c", f"{viewer_cmd}; exec bash"],
-            ["xterm", "-e", f"bash -c '{viewer_cmd}; exec bash'"],
-            ["konsole", "-e", f"bash -c '{viewer_cmd}; exec bash'"],
         ]
 
         for term_cmd in terminal_cmds:
@@ -146,9 +150,9 @@ class Spawner:
             self._default_scene_manager.load_default_scene()
             await self._ensure_pegasus_ready()
             # await self.spawn_drones(self._drone_configs)
-            # await self.spawn_people(self._people_configs)
-            # await self.spawn_carters(self._carter_configs)
-            await self.spawn_forest(self.config.get("objects", {}).get("forest", {}))
+            await self.spawn_people(self._people_configs)
+            await self.spawn_carters(self._carter_configs)
+            # await self.spawn_forest(self.config.get("objects", {}).get("forest", {}))
         except Exception as e:
             warn(f"Spawner PLAY failed: {e}")
 
