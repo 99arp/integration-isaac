@@ -13,14 +13,16 @@ from isaacsim.core.api.world import World
 from isaacsim.core.prims import SingleXFormPrim
 from isaacsim.core.utils.stage import create_new_stage, get_current_stage
 from pxr import Sdf, UsdLux, UsdPhysics, PhysxSchema, Gf, Sdf, UsdGeom, UsdShade, Usd
-import carb
+from ..utils.terminal_logger import info, warn
 from isaacsim.core.utils.stage import create_new_stage
 import math
 import omni.usd
 from ..utils.ground_plane import create_default_ground_plane
 from dataclasses import dataclass
 from ..utils.terminal_logger import warn
+from ..objects.terrain import generate_terrain
 import omni.kit.commands
+import carb
 
 from omni.kit.environment.core import import_environment, SkyType, SkyHelper, EnvironmentProperties, get_sunstudy_player
 
@@ -66,7 +68,7 @@ class DefaultSceneManager:
         Returns:
             List of loaded objects that should be added to the World
         """
-        carb.log_info("Loading default scene...")
+        info("Loading default scene...")
         
         # Clear any existing stage
         create_new_stage()
@@ -91,9 +93,32 @@ class DefaultSceneManager:
         # if self._config_loader and self._config_loader.get('default_scene.physics_enabled', True):
         #     self._setup_physics(hz= 30.0)
         self._setup_physics(hz= 60.0)
-        carb.log_info(f"Default scene loaded with {len(self._loaded_objects)} objects")
+        info(f"Default scene loaded with {len(self._loaded_objects)} objects")
         return self._loaded_objects
-    
+
+    def load_gps_scene(self, config:dict) -> List:
+        """Load a GPS scene defined by the configuration"""
+        
+        create_new_stage()
+        self._stage =  omni.usd.get_context().get_stage()
+        self._loaded_objects = []
+        
+        asyncio.ensure_future(self._setup_sky_and_light())
+
+        warn("Generating terrain...")
+        generate_terrain(config)
+        warn(f"Loaded GPS scene with latitude: {config.get('latitude')}, longitude: {config.get('longitude')}")
+        props = self._floor_material_properties
+        cfg = FloorMaterialConfig(
+            diffuse_texture=props.diff,
+            roughness_texture=props.rough,
+            normal_texture=getattr(props, "norm", None),
+            tiling=(float(props.tiling[0]), float(props.tiling[1])),
+            material_path=getattr(props, "material_path", "/World/Looks/FloorMaterial"),
+        )
+        material = self._create_floor_material(self._stage, cfg)
+        self._bind_floor_material(self._stage, self._stage.GetPrimAtPath("/World/Terrain"), material)
+        return self._loaded_objects
     def _load_ground_plane(self):
         """Load and configure the ground plane."""
         try:
@@ -105,7 +130,9 @@ class DefaultSceneManager:
             self._loaded_objects.append(self._ground_plane)
 
         except Exception as e:
-            carb.log_error(f"Failed to create ground plane: {e}")
+            warn(f"Failed to create ground plane: {e}")
+            
+
     
     def _add_light_to_stage(self):
         """Add default lights to the stage (dome)."""
@@ -135,10 +162,10 @@ class DefaultSceneManager:
             dome_light.CreateColorAttr(tuple(dome_color))
             if dome_texture:
                 dome_light.CreateTextureFileAttr(dome_texture)
-            carb.log_info("Dome light created with intensity {0}".format(dome_intensity))
+            info("Dome light created with intensity {0}".format(dome_intensity))
             
         except Exception as e:
-            carb.log_error(f"Failed to create lighting: {e}")
+            warn(f"Failed to create lighting: {e}")
     
     def _setup_physics(self, hz: float = 30.0, scene_path: str = "/World/PhysicsScene"):
         """
@@ -157,9 +184,9 @@ class DefaultSceneManager:
             scene.CreateGravityDirectionAttr().Set((0.0, 0.0, -1.0))
             scene.CreateGravityMagnitudeAttr().Set(9.81)
             prim = scene.GetPrim()
-            carb.log_info(f"Created PhysicsScene at {scene_path}")
+            info(f"Created PhysicsScene at {scene_path}")
         else:
-            carb.log_info(f"PhysicsScene already exists at {scene_path}")
+            info(f"PhysicsScene already exists at {scene_path}")
 
         # PhysX settings live on PhysxSceneAPI
         physx = PhysxSchema.PhysxSceneAPI.Apply(prim)
@@ -167,7 +194,7 @@ class DefaultSceneManager:
         # This is the knob you want: fewer steps/sec => physics callback runs less often
         physx.CreateTimeStepsPerSecondAttr().Set(float(hz))
 
-        carb.log_info(f"Physics steps/sec set to {hz}")
+        info(f"Physics steps/sec set to {hz}")
     
     def _setup_sun(self,path="/World/Lights/Sun",
                intensity=45000.0, angle_deg=1.2, color=(1.0, 0.82, 0.62),
@@ -209,7 +236,7 @@ class DefaultSceneManager:
 
 
 
-    def create_and_bind_material(self):
+    def create_and_bind_material(self, path: str = "/World/GroundPlane") -> None:
         """Create+bind a floor material.
 
         Scene-manager responsibility: resolve stage + prims.
@@ -222,13 +249,13 @@ class DefaultSceneManager:
 
         props = self._floor_material_properties
 
-        ground_root = stage.GetPrimAtPath("/World/GroundPlane")
+        ground_root = stage.GetPrimAtPath(path)
         if not ground_root or not ground_root.IsValid():
-            warn("GroundPlane root prim not found at /World/GroundPlane")
+            warn(f"GroundPlane root prim not found at {path}")
             return
 
         # Prefer the render mesh path (as shown in your stage tree)
-        mesh_prim = stage.GetPrimAtPath("/World/GroundPlane/geom")
+        mesh_prim = stage.GetPrimAtPath(f"{path}/geom")
         if not mesh_prim or not mesh_prim.IsValid():
             # Fallback: first visible mesh under the root
             mesh_prim = None
@@ -237,7 +264,7 @@ class DefaultSceneManager:
                     mesh_prim = p
                     break
         if mesh_prim is None:
-            warn("No visible mesh found under /World/GroundPlane")
+            warn(f"No visible mesh found under {path}")
             return
 
         warn(f"[Floor] mesh = {mesh_prim.GetPath()}")
@@ -349,7 +376,7 @@ class DefaultSceneManager:
         # (optional) check url exists
         result, _ = omni.client.stat(sky_url)
         if result != omni.client.Result.OK:
-            carb.log_error(f"[Env] File not reachable: {sky_url}")
+            warn(f"[Env] File not reachable: {sky_url}")
             return False
 
         file_type = SkyHelper.get_env_file_type(sky_url)
@@ -443,11 +470,11 @@ class DefaultSceneManager:
     async def _setup_sky_and_light(self):
         """Setup dynamic sky and lighting asynchronously."""
         ok = await self.setup_dynamic_sky(
-            sky_url="http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Skies/Dynamic/ClearSky.usd",
-            cloud_coverage=0.3,
-            haze=0.5,
-            cumulus_enabled=True,
-            current_date="2024-06-21",
+            sky_url="http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Skies/Dynamic/CloudySky.usd",
+            cloud_coverage=0.5,
+            haze=0.8,
+            cumulus_enabled=False,
+            current_date="2025-01-20",
             current_time_h=12.0,
             latitude=37.7749,
             longitude=-122.4194,
@@ -457,6 +484,6 @@ class DefaultSceneManager:
         )
         if ok:
             warn("Dynamic sky and lighting setup complete.")
-            self.tame_environment_lights(self._stage, dome_intensity=0.8, dome_exposure=-1.0)
+            self.tame_environment_lights(self._stage, dome_intensity=1, dome_exposure=-1.0)
         else:
             warn("Failed to setup dynamic sky and lighting.")

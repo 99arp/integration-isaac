@@ -1,0 +1,523 @@
+from dataclasses import dataclass
+import os, math,  io, requests,json, hashlib
+import numpy as np
+import osmnx as ox
+import rasterio
+from rasterio.transform import from_origin
+from rasterio.warp import reproject, Resampling
+from rasterio.features import rasterize
+
+import imageio.v2 as imageio
+import geopandas as gpd
+from shapely.geometry import  Polygon,box
+from shapely.ops import unary_union
+from pyproj import CRS, Transformer
+from scipy.ndimage import gaussian_filter
+
+
+from pxr import UsdGeom, Usd, Vt, Gf, Sdf, UsdPhysics
+import omni.usd
+
+
+from ..utils.terminal_logger import info, warn
+
+def utm_epsg_from_lonlat(lon, lat):
+    zone = int((lon + 180) // 6) + 1
+    return f"EPSG:{326 if lat >= 0 else 327}{zone:02d}"
+
+def make_aoi_polygons(lon, lat, length_m, width_m, utm_epsg):
+    half_L = length_m / 2.0
+    half_W = width_m  / 2.0
+
+    wgs84 = CRS.from_epsg(4326)
+    utm   = CRS.from_string(utm_epsg)
+
+    fwd = Transformer.from_crs(wgs84, utm, always_xy=True)
+    bwd = Transformer.from_crs(utm, wgs84, always_xy=True)
+
+    x, y = fwd.transform(lon, lat)
+
+    # axis-aligned rectangle in UTM (length in x-direction, width in y-direction)
+    rect_utm = Polygon([
+        (x - half_L, y - half_W),
+        (x + half_L, y - half_W),
+        (x + half_L, y + half_W),
+        (x - half_L, y + half_W),
+    ])
+
+    # back to WGS84 for OSM + OpenTopography request
+    rect_wgs_coords = [bwd.transform(xx, yy) for (xx, yy) in rect_utm.exterior.coords]
+    rect_wgs = Polygon(rect_wgs_coords)
+
+    return rect_utm, rect_wgs
+
+def download_dem_opentopo(
+    bbox_wgs,
+    dem_type="COP30",
+    api_key="",
+    cache_dir=None,
+    use_cache=True,
+    force_redownload=False,
+):
+    minx, miny, maxx, maxy = bbox_wgs.bounds  # lon/lat
+
+    # Make the cache key stable across tiny float noise
+    key_obj = {
+        "demtype": str(dem_type),
+        "west": round(float(minx), 6),
+        "south": round(float(miny), 6),
+        "east": round(float(maxx), 6),
+        "north": round(float(maxy), 6),
+        "outputFormat": "GTiff",
+    }
+    key_str = json.dumps(key_obj, sort_keys=True, separators=(",", ":"))
+    key_hash = hashlib.sha1(key_str.encode("utf-8")).hexdigest()[:16]
+
+    cache_path = None
+    meta_path = None
+
+    if cache_dir and use_cache:
+        os.makedirs(cache_dir, exist_ok=True)
+        cache_path = os.path.join(cache_dir, f"dem_{dem_type}_{key_hash}.tif")
+        meta_path = os.path.join(cache_dir, f"dem_{dem_type}_{key_hash}.json")
+
+        if (not force_redownload) and os.path.isfile(cache_path) and os.path.getsize(cache_path) > 0:
+            warn(f"DEM cache hit: {cache_path}")
+            with open(cache_path, "rb") as f:
+                return io.BytesIO(f.read())
+
+    params = {
+        "demtype": dem_type,
+        "west": float(minx), "south": float(miny),
+        "east": float(maxx), "north": float(maxy),
+        "outputFormat": "GTiff",
+        "API_Key": api_key,  # required by API
+    }
+
+    url = "https://portal.opentopography.org/API/globaldem"
+    r = requests.get(
+        url,
+        params=params,
+        timeout=120,
+        headers={"User-Agent": "IsaacSimTerrain/1.0"},
+    )
+
+    if r.status_code != 200:
+        ct = (r.headers.get("Content-Type") or "").lower()
+        body = (r.text or "").strip()
+        body_snip = body[:1000]
+        raise RuntimeError(
+            f"OpenTopography /globaldem failed: HTTP {r.status_code}\n"
+            f"Content-Type: {ct}\n"
+            f"URL: {r.url}\n"
+            f"Body: {body_snip}"
+        )
+
+    # Optional: basic sanity check on content type (some errors return HTML with 200)
+    ct = (r.headers.get("Content-Type") or "").lower()
+    if ("tif" not in ct) and ("tiff" not in ct) and ("geotiff" not in ct) and ("application/octet-stream" not in ct):
+        body_snip = (r.text or "")[:300]
+        raise RuntimeError(f"OpenTopography returned unexpected Content-Type={ct}. Body starts: {body_snip}")
+
+    # Write cache atomically (prevents half-written files being treated as valid)
+    if cache_path:
+        tmp_path = cache_path + ".tmp"
+        with open(tmp_path, "wb") as f:
+            f.write(r.content)
+        os.replace(tmp_path, cache_path)
+
+        if meta_path:
+            meta = dict(key_obj)
+            meta.update({"url": r.url, "content_type": ct, "bytes": len(r.content)})
+            with open(meta_path, "w", encoding="utf-8") as f:
+                json.dump(meta, f, indent=2)
+
+        warn(f"DEM cached: {cache_path}")
+
+    return io.BytesIO(r.content)
+
+
+def reproject_clip_to_utm_grid(src_tif_bytes, target_crs, aoi_utm_poly, pixel_size_m):
+    # open source (likely EPSG:4326) from bytes
+    with rasterio.MemoryFile(src_tif_bytes) as mem:
+        with mem.open() as src:
+            src_crs = src.crs
+            src_transform = src.transform
+            src_arr = src.read(1, masked=True).astype(np.float32)
+            src_arr = src_arr.filled(np.nan)
+            src_nodata = src.nodata
+
+    if src_nodata is not None:
+        src_arr = np.where(src_arr == src_nodata, np.nan, src_arr)
+
+    # target grid from AOI polygon bounds in UTM
+    minx, miny, maxx, maxy = aoi_utm_poly.bounds
+    width  = int(math.ceil((maxx - minx) / pixel_size_m))
+    height = int(math.ceil((maxy - miny) / pixel_size_m))
+    transform = from_origin(minx, maxy, pixel_size_m, pixel_size_m)
+
+    dst_arr = np.zeros((height, width), dtype=np.float32)
+    reproject(
+        source=src_arr,
+        destination=dst_arr,
+        src_transform=src_transform,
+        src_crs=src_crs,
+        dst_transform=transform,
+        dst_crs=target_crs,
+        src_nodata=np.nan,
+        dst_nodata=np.nan,
+        resampling=Resampling.cubic,
+        num_threads=4,
+        init_dest_nodata=True,
+    )
+    #dst_arr = np.nan_to_num(dst_arr, nan=np.nanmin(dst_arr))
+    return dst_arr, transform
+
+def fetch_osm_rivers(aoi_wgs_poly):
+    tags = {"waterway": ["river", "stream", "canal"]}
+
+    try:
+        if hasattr(ox, "features"):
+            gdf = ox.features.features_from_polygon(aoi_wgs_poly, tags=tags)
+        else:
+            gdf = ox.geometries_from_polygon(aoi_wgs_poly, tags=tags)
+    except Exception as e:
+        # OSMnx commonly throws "InsufficientResponseError: No matching features"
+        warn(f"OSM rivers: no matches (or query failed): {e}. Proceeding with no rivers.")
+        return gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
+
+    if gdf is None or len(gdf) == 0:
+        return gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
+
+    return gdf[gdf.geometry.type.isin(["LineString","MultiLineString"])]
+
+
+def rivers_to_mask(gdf_wgs, target_epsg, transform, out_shape, river_width_m, all_touched=True):
+    if gdf_wgs.empty:
+        return np.zeros(out_shape, dtype=np.float32)
+    gdf = gdf_wgs.to_crs(target_epsg)
+    half = river_width_m * 0.5
+    buffered = gdf.geometry.buffer(half)
+    merged = unary_union(buffered)
+    mask = rasterize(
+        [(merged, 1)],
+        out_shape=out_shape,
+        transform=transform,
+        fill=0,
+        all_touched=all_touched,
+        dtype=np.uint8
+    ).astype(np.float32)
+    return mask
+
+
+def soften(mask, softness_m, pixel_size_m):
+    if softness_m <= 0:
+        return mask
+    sigma = max(0.0, float(softness_m) / float(pixel_size_m))
+    if gaussian_filter is not None:
+        return gaussian_filter(mask, sigma=sigma).astype(np.float32)
+    # simple multi-pass box blur fallback
+    out = mask.copy()
+    k = max(1, int(round(sigma)))
+    for _ in range(k):
+        out_pad = np.pad(out, 1, mode="edge")
+        out = (
+            out_pad[:-2,:-2] + out_pad[:-2,1:-1] + out_pad[:-2,2:] +
+            out_pad[1:-1,:-2] + out_pad[1:-1,1:-1] + out_pad[1:-1,2:] +
+            out_pad[2:,:-2] + out_pad[2:,1:-1] + out_pad[2:,2:]
+        ) / 9.0
+    return out.astype(np.float32)
+
+def carve(z, mask_soft, depth_m):
+    carved = z - depth_m * mask_soft
+    return np.maximum(carved, 0.0).astype(np.float32)
+
+def hillshade(z, cellsize, azimuth=315.0, altitude=45.0):
+    # simple lambertian hillshade
+    x, y = np.gradient(z, cellsize, cellsize)
+    slope = np.pi/2.0 - np.arctan(np.hypot(x, y))
+    aspect = np.arctan2(-x, y)
+    az = np.deg2rad(azimuth)
+    alt = np.deg2rad(altitude)
+    shaded = (np.sin(alt)*np.sin(slope) +
+              np.cos(alt)*np.cos(slope)*np.cos(az - aspect))
+    shaded = (shaded - shaded.min()) / max(1e-6, (shaded.max()-shaded.min()))
+    return shaded
+
+def save_geotiff_float32(path, arr, crs_epsg, transform):
+    profile = {
+        "driver": "GTiff", "height": arr.shape[0], "width": arr.shape[1],
+        "count": 1, "dtype": "float32",
+        "crs": CRS.from_string(crs_epsg),
+        "transform": transform,
+        "compress": "LZW", "tiled": True, "BIGTIFF": "IF_SAFER"
+    }
+    with rasterio.open(path, "w", **profile) as dst:
+        dst.write(arr, 1)
+
+
+def save_heightmap_u16_png(path, dem_m, flip_y=False):
+    # Replace NaNs and compute min/max in meters
+    z = np.nan_to_num(dem_m, nan=np.nanmin(dem_m)).astype(np.float32)
+    zmin, zmax = float(z.min()), float(z.max())
+    denom = max(1e-6, zmax - zmin)
+    # Scale to 0..65535 for Isaac Sim
+    z16 = np.clip(((z - zmin) / denom) * 65535.0, 0, 65535).round().astype(np.uint16)
+    if flip_y:
+        z16 = np.flipud(z16)
+    imageio.imwrite(path, z16)
+    return zmin, zmax
+
+def save_mask_u8_png(path, mask_float, threshold=0.5, flip_y=False):
+    # Binarize and save 0/255
+    m = (mask_float >= threshold).astype(np.uint8) * 255
+    if flip_y:
+        m = np.flipud(m)
+    imageio.imwrite(path, m)
+
+
+def detect_and_clean_nodata_rim(H):
+    H = H.astype(np.float32, copy=True)
+    if not np.isfinite(H).any():
+        return np.zeros_like(H, dtype=np.float32)
+    gmin = float(np.nanmin(H))
+    p1   = float(np.nanpercentile(H, 1.0))
+    def frac_equal_min(v):
+        v = v[np.isfinite(v)]
+        return 0.0 if v.size == 0 else np.isclose(v, gmin, atol=0, rtol=0).mean()
+    edges = [H[0,:], H[-1,:], H[:,0], H[:,-1]]
+    rim_suspect = (p1 > gmin + 1e-4) and any((frac_equal_min(e) > 0.5) or (np.isnan(e).mean() > 0.5) for e in edges)
+    if rim_suspect:
+        H[np.isclose(H, gmin, atol=0, rtol=0)] = np.nan
+        r0, r1, c0, c1 = 0, H.shape[0], 0, H.shape[1]
+        row_nan = lambda r: np.isnan(H[r,:]).mean()
+        col_nan = lambda c: np.isnan(H[:,c]).mean()
+        while r0 < r1 and row_nan(r0)   > 0.25: r0 += 1
+        while r0 < r1 and row_nan(r1-1) > 0.25: r1 -= 1
+        while c0 < c1 and col_nan(c0)   > 0.25: c0 += 1
+        while c0 < c1 and col_nan(c1-1) > 0.25: c1 -= 1
+        H = H[r0:r1, c0:c1]
+        if np.isnan(H).any():
+            Hf = H.copy()
+            for _ in range(6):
+                mask = np.isnan(Hf)
+                if not mask.any(): break
+                shifts = [np.roll(Hf, s, 0) for s in (1,-1)]
+                shifts += [np.roll(Hf, s, 1) for s in (1,-1)]
+                nbr = np.nanmean(np.stack([Hf, *shifts], 0), 0)
+                Hf[mask] = nbr[mask]
+            H = np.nan_to_num(Hf, nan=float(np.nanmedian(Hf)))
+    else:
+        if np.isnan(H).any():
+            H = np.nan_to_num(H, nan=float(np.nanmedian(H)))
+    return H
+
+def tris_estimate_grid(h, w):
+    return 2*(h-1)*(w-1)
+def tris_estimate_extruded(h, w): 
+    return int(2*(h-1)*(w-1) + 4*((h-1)+(w-1)))
+
+def auto_stride_for_budget(h, w, base_stride=1, tri_limit=None, extruded=False):
+    if not tri_limit or tri_limit <= 0:
+        return max(1, int(base_stride))
+    cells0 = (h-1)*(w-1)
+    k = 2
+    s_est = int(np.ceil(np.sqrt(max(1.0, k*cells0 / float(tri_limit)))))
+    s = max(1, base_stride, s_est)
+    def tris_for_stride(sv):
+        hp = (h - 1)//sv + 1
+        wp = (w - 1)//sv + 1
+        return tris_estimate_grid(hp, wp) if not extruded else tris_estimate_extruded(hp, wp)
+    while tris_for_stride(s) > tri_limit:
+        s += 1
+    return s
+
+def build_top_mesh_arrays(z_top, cell_x, cell_y, image_top_at_positive_y=True):
+    H, W = z_top.shape
+    row_idx = np.arange(H-1, -1, -1) if image_top_at_positive_y else np.arange(H)
+    points = np.empty((H*W, 3), dtype=np.float32)
+    k = 0
+    for yi in range(H):
+        y = float(yi) * cell_y
+        row = z_top[row_idx[yi]]
+        xs = np.arange(W, dtype=np.float32) * float(cell_x)
+        points[k:k+W, 0] = xs
+        points[k:k+W, 1] = y
+        points[k:k+W, 2] = row.astype(np.float32)
+        k += W
+    idx = []
+    fcounts = []
+    for y in range(H-1):
+        r0 = y*W; r1 = (y+1)*W
+        for x in range(W-1):
+            i0=r0+x; i1=i0+1; i2=r1+x; i3=i2+1
+            idx.extend([i0, i2, i1,  i1, i2, i3]); fcounts.extend([3,3])
+    return points, np.asarray(idx, np.int32), np.asarray(fcounts, np.int32)
+
+
+def compute_vertex_normals(points, indices):
+    tris = indices.reshape(-1, 3)
+    pa = points[tris[:,0]]; pb = points[tris[:,1]]; pc = points[tris[:,2]]
+    fn = np.cross(pb - pa, pc - pa)
+    vn = np.zeros_like(points, dtype=np.float32)
+    np.add.at(vn, tris[:,0], fn); np.add.at(vn, tris[:,1], fn); np.add.at(vn, tris[:,2], fn)
+    lens = np.linalg.norm(vn, axis=1, keepdims=True)
+    vn = np.divide(vn, np.maximum(lens, 1e-12), out=np.zeros_like(vn), where=lens>1e-12)
+    return vn.astype(np.float32)
+
+def to_vt_vec3f(a_np):
+    a = np.asarray(a_np, dtype=np.float32)
+    out = Vt.Vec3fArray(a.shape[0])
+    for i in range(a.shape[0]):
+        out[i] = Gf.Vec3f(float(a[i,0]), float(a[i,1]), float(a[i,2]))
+    return out
+
+def write_mesh(prim_path, points_u, indices, fcounts, stage, normals=None, display_rgb=(0.6,0.7,0.6), collision=True):
+    mesh = UsdGeom.Mesh.Define(stage, Sdf.Path(prim_path))
+    mesh.CreateSubdivisionSchemeAttr().Set("none")
+    mesh.CreateDoubleSidedAttr().Set(True)
+    mesh.CreateOrientationAttr().Set("rightHanded")
+    mesh.CreatePointsAttr(to_vt_vec3f(points_u))
+    mesh.CreateFaceVertexIndicesAttr(Vt.IntArray(np.asarray(indices, np.int32).tolist()))
+    mesh.CreateFaceVertexCountsAttr(Vt.IntArray(np.asarray(fcounts, np.int32).tolist()))
+    if normals is not None:
+        mesh.CreateNormalsAttr(to_vt_vec3f(normals))
+        mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
+    # extent
+    mn = points_u.min(axis=0); mx = points_u.max(axis=0)
+    ext = Vt.Vec3fArray(2); ext[0] = Gf.Vec3f(*map(float, mn)); ext[1] = Gf.Vec3f(*map(float, mx))
+    mesh.CreateExtentAttr().Set(ext)
+    # display color (fallback if no material)
+    dc = Vt.Vec3fArray(1); dc[0] = Gf.Vec3f(*display_rgb); mesh.CreateDisplayColorAttr(dc)
+    # collision
+    if collision:
+        try:
+            from pxr import PhysxSchema
+            UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
+            PhysxSchema.PhysxCollisionAPI.Apply(mesh.GetPrim())
+            UsdPhysics.MeshCollisionAPI.Apply(mesh.GetPrim()).CreateApproximationAttr().Set("convexHull")
+        except Exception:
+            pass
+    return mesh
+
+
+
+@dataclass
+class TerrainConfig:
+    lat: float
+    lon: float
+    pixel_size_m: float 
+    aoi_length_m: float 
+    aoi_width_m: float
+    river_width_m: float
+    carve_depth_m: float
+    bank_softness_m: float 
+    dem_type: str 
+    ot_api_key: str 
+    temp_output_dir: str = "/tmp/auspex_terrain"
+    prim_path : str = "/World/Terrain"
+
+
+def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
+    return TerrainConfig(
+        lat=float(d["lat"]),
+        lon=float(d["lon"]),
+        pixel_size_m=float(d.get("pixel_size_m", 1.0)),
+        aoi_length_m=float(d.get("aoi_length_m", 1000.0)),
+        aoi_width_m=float(d.get("aoi_width_m", 1000.0)),
+        river_width_m=float(d.get("river_width_m", 20.0)),
+        carve_depth_m=float(d.get("carve_depth_m", 5.0)),
+        bank_softness_m=float(d.get("bank_softness_m", 10.0)),
+        dem_type=str(d.get("dem_type", "COP30")),
+        ot_api_key=str(d.get("ot_api_key", "")),
+        temp_output_dir=str(d.get("temp_output_dir", "/tmp/auspex_terrain")),
+        prim_path=str(d.get("prim_path", "/World/Terrain"))
+    )
+
+
+def generate_terrain(config: dict) -> None:
+    
+    config = create_terrain_config_from_dict(config)
+    utm_epsg = utm_epsg_from_lonlat(config.lon, config.lat)
+    
+    aoi_utm, aoi_wgs = make_aoi_polygons(config.lon, config.lat,
+                                         config.aoi_length_m, config.aoi_width_m,
+                                         utm_epsg)
+    warn("Fetching topodata ...")
+    dem_bytes = download_dem_opentopo(aoi_wgs, dem_type=config.dem_type, api_key=config.ot_api_key, cache_dir=config.temp_output_dir, use_cache=True, force_redownload=False)
+    warn("Topodata fetched, reprojecting and clipping...")
+    
+    dem_utm, transform = reproject_clip_to_utm_grid(dem_bytes, utm_epsg,aoi_utm, config.pixel_size_m)
+    
+    rivers_wgs = fetch_osm_rivers(aoi_wgs)
+    h, w = dem_utm.shape
+    min_x = transform.c
+    max_y = transform.f
+    max_x = min_x + w * config.pixel_size_m
+    min_y = max_y - h * config.pixel_size_m
+    
+    aoi_utm_gdf = gpd.GeoDataFrame(geometry=[box(min_x, min_y, max_x, max_y)], crs=utm_epsg) 
+    
+    out_geojson = None 
+    warn("Processing rivers...")
+    if not rivers_wgs.empty:
+        rivers_utm = rivers_wgs.to_crs(utm_epsg)
+        rivers_utm = rivers_utm[
+            rivers_utm.geometry.notnull() &
+            rivers_utm.geometry.geom_type.isin(["LineString","MultiLineString"])
+        ]
+
+        # Clip to the DEM extent
+        rivers_clip = gpd.clip(rivers_utm, aoi_utm_gdf)
+
+        # Optional: drop tiny slivers after clipping
+        if not rivers_clip.empty:
+            rivers_clip["len_m"] = rivers_clip.length
+            rivers_clip = rivers_clip[rivers_clip["len_m"] > max(3*config.pixel_size_m, 3.0)]
+
+        if not rivers_clip.empty:
+            out_geojson = os.path.join(config.temp_output_dir, "rivers_clipped.geojson")
+            rivers_clip[["geometry"]].to_file(out_geojson, driver="GeoJSON")
+            warn("saved:", out_geojson)
+        else:
+            warn("No river lines inside AOI after clip.")
+    else:
+        warn("No rivers returned by OSM.")
+    warn("Rasterizing river mask...")
+    if out_geojson:
+        # Use the clipped lines for the mask
+        mask = rivers_to_mask(rivers_clip, utm_epsg, transform, dem_utm.shape, config.river_width_m)
+    else:
+        mask = np.zeros(dem_utm.shape, dtype=np.float32)
+
+    mask_soft = soften(mask, config.bank_softness_m, config.pixel_size_m)
+
+
+    # Carve the DEM
+    info("Carving...")
+    dem_carved = carve(dem_utm, mask_soft, config.carve_depth_m)
+
+    cell_x = float(transform.a)
+    cell_y = abs(float(transform.e))
+    
+    Z = dem_carved  # Using carved, could also use original dem_utm if desired
+    
+    Z = detect_and_clean_nodata_rim(Z)
+    
+    H_0, W_0 = Z.shape
+    info(f"Final DEM size: {W_0} x {H_0} pixels")
+    
+    stride = auto_stride_for_budget(H_0, W_0, base_stride=1, tri_limit=None, extruded=False)
+    if stride > 1:
+        Z = Z[::stride, ::stride]
+        cell_x *= stride
+        cell_y *= stride
+    
+    pts_top_m, idx_top, fcnt_top = build_top_mesh_arrays(Z, cell_x, cell_y, image_top_at_positive_y=True)
+    stage = omni.usd.get_context().get_stage()
+    meters_per_unit = UsdGeom.GetStageMetersPerUnit(stage) or 0.01
+    units_per_meter = 1.0 / float(meters_per_unit)
+    pts_top_u = pts_top_m * units_per_meter
+    nrm_top = compute_vertex_normals(pts_top_u, idx_top)
+    mesh_top = write_mesh(config.prim_path, pts_top_u, idx_top, fcnt_top,stage, nrm_top, collision=True)
+    return mesh_top

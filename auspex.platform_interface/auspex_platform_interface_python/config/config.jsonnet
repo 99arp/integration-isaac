@@ -145,6 +145,20 @@ local forest () = {
     // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Red_Ash.usd",
   ],
 };
+local terrain_config = {
+  lat: 37.7749,
+  lon: -122.4194,
+  pixel_size_m: 1.0,
+  aoi_length_m: 500,
+  aoi_width_m: 500,
+  river_width_m: 10.0,
+  carve_depth_m: 5.0,
+  bank_softness_m: 10.0,
+  dem_type: "COP30",
+  ot_api_key: "68cf219537c227f22ffb6b94b9ba34f4",
+  temp_output_dir: "/tmp/auspex_terrain",
+  prim_path: "/World/Terrain",
+};
 
 
 
@@ -159,5 +173,6 @@ local forest () = {
     people: [people(i) for i in std.range(1, num_people)],
     carters: [carter(i) for i in std.range(1, num_carters)],
     forest: forest(),
+    terrain_config: terrain_config,
   },
 }

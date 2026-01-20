@@ -20,6 +20,7 @@ from pegasus.simulator.logic.vehicle_manager import VehicleManager
 from .objects.forest_config import ForestConfig, forest_config_from_dict
 from .utils.physics import setup_physics
 
+
 import rclpy
 
 class Spawner:
@@ -37,6 +38,7 @@ class Spawner:
         self._people_configs = self.config.get("objects", {}).get("people", [])
         self._carter_configs = self.config.get("objects", {}).get("carters", [])
         self._forest_config = self.config.get("objects", {}).get("forest", {})
+        self._terrain_config = self.config.get("objects", {}).get("terrain_config", {})
         self._px4_dir = self.config.get("px4_dir", None)
         self._default_scene_manager = DefaultSceneManager(config_loader=self.config)
         self.spawned_drones = []
@@ -148,12 +150,30 @@ class Spawner:
 
     async def _on_play_async(self) -> None:
         try:
+            #TODO : Move phyics to default secene manager and make input configurable via config file
             setup_physics(hz=60) 
-            self._default_scene_manager.load_default_scene()
-            await self._ensure_pegasus_ready()
-            await self.spawn_drones(self._drone_configs)
-            await self.spawn_people(self._people_configs)
-            await self.spawn_carters(self._carter_configs)
+            self._default_scene_manager.load_gps_scene(self._terrain_config)
+            terrain = self._stage.GetPrimAtPath("/World/Terrain")
+            warn(f"Terrain prim type = {terrain.GetTypeName()} valid={terrain.IsValid()}")
+
+            # find a mesh if /World/Terrain is a Xform
+            mesh_prim = terrain
+            if not terrain.IsA(UsdGeom.Mesh):
+                mesh_prim = None
+                for p in Usd.PrimRange(terrain):
+                    if p.IsA(UsdGeom.Mesh):
+                        mesh_prim = p
+                        break
+            warn(f"Terrain mesh prim = {mesh_prim.GetPath() if mesh_prim else None}")
+
+            # check UV primvar
+            if mesh_prim:
+                pv = UsdGeom.PrimvarsAPI(mesh_prim).GetPrimvar("st")
+                warn(f"Has primvars:st ? {pv.IsValid()}")
+            # await self._ensure_pegasus_ready()
+            # await self.spawn_drones(self._drone_configs)
+            # await self.spawn_people(self._people_configs)
+            # await self.spawn_carters(self._carter_configs)
             # await self.spawn_forest(self.config.get("objects", {}).get("forest", {}))
             setup_physics(hz=60) # defaults to 60 Hz and /World/PhysicsScene
         except Exception as e:
