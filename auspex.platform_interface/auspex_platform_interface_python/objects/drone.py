@@ -13,7 +13,8 @@ from pegasus.simulator.params import ROBOTS
 from scipy.spatial.transform import Rotation
 
 import carb
-
+import rclpy
+from geometry_msgs.msg import PoseStamped
 from pegasus.simulator.logic.vehicle_manager import VehicleManager
 from .sensors.camera import CameraSensor
 from .sensors.sensor import Sensor 
@@ -47,9 +48,11 @@ class Drone:
         self._log_publisher = None
         # self._publish_pose = asyncio.create_task(self._publish_drone_pose())
         self.spawn()
-
-
-
+        """ We publish the drone's pose using ros topic here. This is because controller is external. This is just a simple way. """
+        # self._node = rclpy.create_node(f"carter_controller_{self._robot.ros_topic_identifier}")
+        # self.pose_publisher = self._node.create_publisher(PoseStamped, f"/{self._robot.ros_topic_identifier}/pose", 10)
+        # # Reiterate this later
+        # rclpy.spin_once(self._node, timeout_sec=0.0)
 
     def spawn(self):
         self.load_drone(self._drone_config)
@@ -209,6 +212,19 @@ class Drone:
                         level="INFO",
                         vehicle_id=self._drone_config.get("px4_mavlink_backend", {}).get("vehicle_id"),
                     )
+                # Publish via ROS topic
+                # Check if this works later
+                msg = PoseStamped()
+                msg.header.stamp = self._node.get_clock().now().to_msg()
+                msg.header.frame_id = "world"
+                msg.pose.position.x = float(pos[0])
+                msg.pose.position.y = float(pos[1])
+                msg.pose.position.z = float(pos[2])
+                msg.pose.orientation.x = float(quat[0])
+                msg.pose.orientation.y = float(quat[1])
+                msg.pose.orientation.z = float(quat[2])
+                msg.pose.orientation.w = float(quat[3])
+                self.pose_publisher.publish(msg)
             except Exception as e:
                 carb.log_warn(f"Failed to publish pose for {self._drone_name}: {e}")
                 break

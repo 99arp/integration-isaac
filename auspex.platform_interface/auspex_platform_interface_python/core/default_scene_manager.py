@@ -12,7 +12,7 @@ from typing import List
 from isaacsim.core.api.world import World
 from isaacsim.core.prims import SingleXFormPrim
 from isaacsim.core.utils.stage import create_new_stage, get_current_stage
-from pxr import Sdf, UsdLux, UsdPhysics, Gf, Sdf, UsdGeom, UsdShade, Usd
+from pxr import Sdf, UsdLux, UsdPhysics, PhysxSchema, Gf, Sdf, UsdGeom, UsdShade, Usd
 import carb
 from isaacsim.core.utils.stage import create_new_stage
 import math
@@ -86,12 +86,11 @@ class DefaultSceneManager:
         #self._setup_sun(angle_deg=1.2, intensity=4000.0, az_deg=11.0, el_deg=45.0)
         
         # Setup dynamic sky
-        asyncio.ensure_future(self.setup_dynamic_sky())
-        self.tame_environment_lights(self._stage, dome_intensity=0.2, dome_exposure=-1.0)
+        asyncio.ensure_future(self._setup_sky_and_light())
         # Enable physics if configured
-        if self._config_loader and self._config_loader.get('default_scene.physics_enabled', True):
-            self._setup_physics()
-        
+        # if self._config_loader and self._config_loader.get('default_scene.physics_enabled', True):
+        #     self._setup_physics(hz= 30.0)
+        self._setup_physics(hz= 60.0)
         carb.log_info(f"Default scene loaded with {len(self._loaded_objects)} objects")
         return self._loaded_objects
     
@@ -141,23 +140,34 @@ class DefaultSceneManager:
         except Exception as e:
             carb.log_error(f"Failed to create lighting: {e}")
     
-    def _setup_physics(self):
-        """Setup physics scene settings."""
-        try:
-            stage = get_current_stage()
-            
-            # Create physics scene if it doesn't exist
-            physics_scene_path = "/physicsScene"
-            if not stage.GetPrimAtPath(physics_scene_path):
-                physics_scene = UsdPhysics.Scene.Define(stage, physics_scene_path)
-                # Set gravity
-                physics_scene.CreateGravityDirectionAttr().Set((0.0, 0.0, -1.0))
-                physics_scene.CreateGravityMagnitudeAttr().Set(9.81)
-                
-                carb.log_info("Physics scene created with gravity enabled")
-            
-        except Exception as e:
-            carb.log_error(f"Failed to setup physics: {e}")
+    def _setup_physics(self, hz: float = 30.0, scene_path: str = "/World/PhysicsScene"):
+        """
+        Global physics rate. This changes how often physics steps, so *all* physics callbacks run less often.
+        hz=60 is typical default
+        hz=30 halves physics workload
+        hz=20/15 can be okay if you don't care about contact realism
+        """
+
+        stage = omni.usd.get_context().get_stage()
+
+        # Correct existence check
+        prim = stage.GetPrimAtPath(scene_path)
+        if not prim.IsValid():
+            scene = UsdPhysics.Scene.Define(stage, scene_path)
+            scene.CreateGravityDirectionAttr().Set((0.0, 0.0, -1.0))
+            scene.CreateGravityMagnitudeAttr().Set(9.81)
+            prim = scene.GetPrim()
+            carb.log_info(f"Created PhysicsScene at {scene_path}")
+        else:
+            carb.log_info(f"PhysicsScene already exists at {scene_path}")
+
+        # PhysX settings live on PhysxSceneAPI
+        physx = PhysxSchema.PhysxSceneAPI.Apply(prim)
+
+        # This is the knob you want: fewer steps/sec => physics callback runs less often
+        physx.CreateTimeStepsPerSecondAttr().Set(float(hz))
+
+        carb.log_info(f"Physics steps/sec set to {hz}")
     
     def _setup_sun(self,path="/World/Lights/Sun",
                intensity=45000.0, angle_deg=1.2, color=(1.0, 0.82, 0.62),
@@ -429,3 +439,24 @@ class DefaultSceneManager:
             if kill_env_distant and t == "DistantLight":
                 light = UsdLux.LightAPI(prim)
                 light.GetIntensityAttr().Set(0.0)
+    
+    async def _setup_sky_and_light(self):
+        """Setup dynamic sky and lighting asynchronously."""
+        ok = await self.setup_dynamic_sky(
+            sky_url="http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Skies/Dynamic/ClearSky.usd",
+            cloud_coverage=0.3,
+            haze=0.5,
+            cumulus_enabled=True,
+            current_date="2024-06-21",
+            current_time_h=12.0,
+            latitude=37.7749,
+            longitude=-122.4194,
+            north_orientation_deg=0.0,
+            disable_env_sun_light=True,
+            stop_sunstudy=True,
+        )
+        if ok:
+            warn("Dynamic sky and lighting setup complete.")
+            self.tame_environment_lights(self._stage, dome_intensity=0.8, dome_exposure=-1.0)
+        else:
+            warn("Failed to setup dynamic sky and lighting.")

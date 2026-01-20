@@ -64,7 +64,23 @@ class CarterRobot:
 		stage = omni.usd.get_context().get_stage()
 		root_prim = define_prim(self._prim_path, "Xform")
 		root_prim.GetReferences().AddReference(resolved_usd)
+		# vs = root_prim.GetVariantSets()
 
+		# def set_variant(name: str, value: str):
+		# 	if not vs.HasVariantSet(name):
+		# 		warn(f"[CarterRobot] Variant set '{name}' not found on {self._prim_path}")
+		# 		return
+		# 	vset = vs.GetVariantSet(name)
+		# 	options = vset.GetVariantNames()
+		# 	if value not in options:
+		# 		warn(f"[CarterRobot] Variant '{name}={value}' not in {options} (keeping {vset.GetVariantSelection()})")
+		# 		return
+		# 	vset.SetVariantSelection(value)
+		# 	warn(f"[CarterRobot] Set variant {name}={value}")
+
+		# set_variant("Sensors", "None")            # <-- big one
+		# set_variant("Configuration", "Full_Merged")  # fastest “full robot”
+		# set_variant("Physics", "Physics_Base")    # fine
 		# Set initial position and orientation on the container
 		xformable = UsdGeom.Xformable(root_prim)
 		xformable.ClearXformOpOrder()
@@ -160,7 +176,8 @@ class CarterRobot:
 
 	def _physics_step(self, dt: float) -> None:
 		"""Called each physics step to drive toward target."""
-		# Initialize robot articulation on first step
+		#pass
+		#Initialize robot articulation on first step
 		if not self._initialized:
 			self._robot.initialize()
 			self._initialized = True

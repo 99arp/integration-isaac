@@ -18,6 +18,7 @@ from .objects.vegetation import Forest
 from .core.default_scene_manager import DefaultSceneManager
 from pegasus.simulator.logic.vehicle_manager import VehicleManager
 from .objects.forest_config import ForestConfig, forest_config_from_dict
+from .utils.physics import setup_physics
 
 import rclpy
 
@@ -147,12 +148,14 @@ class Spawner:
 
     async def _on_play_async(self) -> None:
         try:
+            setup_physics(hz=60) 
             self._default_scene_manager.load_default_scene()
             await self._ensure_pegasus_ready()
-            # await self.spawn_drones(self._drone_configs)
+            await self.spawn_drones(self._drone_configs)
             await self.spawn_people(self._people_configs)
             await self.spawn_carters(self._carter_configs)
             # await self.spawn_forest(self.config.get("objects", {}).get("forest", {}))
+            setup_physics(hz=60) # defaults to 60 Hz and /World/PhysicsScene
         except Exception as e:
             warn(f"Spawner PLAY failed: {e}")
 
