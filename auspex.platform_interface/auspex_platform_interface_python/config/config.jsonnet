@@ -112,11 +112,11 @@ local carter(i) = {
 // forest.jsonnet
 local forest () = {
   type: "forest",
-  // terrain_path: "/World/Terrain",
-  // root_path: "/World/Terrain/Forest",
+  terrain_path: "/World/Terrain",
+  root_path: "/World/Terrain/Forest",
 
-  terrain_path: "/World/GroundPlane/geom",
-  root_path: "/World/Forest",
+  // terrain_path: "/World/GroundPlane/geom",
+  // root_path: "/World/Forest",
 
   max_slope_deg: 30,
   tile_target_count: 100,

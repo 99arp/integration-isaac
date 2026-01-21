@@ -154,7 +154,7 @@ class Spawner:
             setup_physics(hz=60) 
             #self._default_scene_manager.load_gps_scene(self._terrain_config)
             # ensure_terrain_collider()
-            self._default_scene_manager.load_ground_plane()
+            self._default_scene_manager.load_gps_scene(config=self._terrain_config)
             await self._ensure_pegasus_ready()
             # cook colliders 
             await self.pegasus_interface.world.reset_async()
@@ -229,7 +229,7 @@ class Spawner:
             position = person_cfg.get("init_pos", [0.0, 0.0, 0.0])
             stage = self.pegasus_interface.world.stage
             
-           # position, normal = snap_to_terrain(stage, self._terrain_config.get("terrain_path", "/World/Terrain"), position)
+            position, normal = snap_to_terrain(stage, self._terrain_config.get("terrain_path", "/World/Terrain"), position)
             
             character_name = person_cfg.get("character_name", None)
             
@@ -261,7 +261,7 @@ class Spawner:
             
             
             # TODO: snap does not work yet. Right now, we offset by 1m to avoid collsion. 
-            #position, normal = snap_to_terrain(stage, self._terrain_config.get("terrain_path", "/World/Terrain"), position, z_offset = 0.2)
+            position, normal = snap_to_terrain(stage, self._terrain_config.get("terrain_path", "/World/Terrain"), position, z_offset = 0.2)
             yaw = carter_cfg.get("init_yaw", 0.0)
             usd_path = carter_cfg.get("usd_path")
 
