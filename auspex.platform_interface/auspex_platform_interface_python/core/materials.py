@@ -6,7 +6,7 @@ from typing import Callable, Optional, Tuple
 from cv2 import norm
 import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
-
+import omni.kit
 
 LogFn = Callable[[str], None]
 
@@ -223,6 +223,31 @@ def create_preview_surface_material(
         return material
 
 
+def create_mdl_material(stage, mtl_path: str, mdl_url: str, sub_id: str) -> UsdShade.Material:
+    """
+    mtl_path: where the Material prim will live (e.g. "/World/Looks/MulchWet")
+    mdl_url:  path to the .mdl (can be omniverse://... or local)
+    sub_id:   the material name *inside* the mdl (sourceAsset:subIdentifier)
+    """
+    # Create only if missing
+    if not stage.GetPrimAtPath(mtl_path).IsValid():
+        ok, _ = omni.kit.commands.execute(
+            "CreateMdlMaterialPrimCommand",
+            mtl_url=mdl_url,
+            mtl_name=sub_id,     # this is sourceAsset:subIdentifier
+            mtl_path=mtl_path
+        )
+        if not ok:
+            raise RuntimeError(f"Failed to create MDL material: {sub_id} from {mdl_url}")
+
+    return UsdShade.Material.Get(stage, Sdf.Path(mtl_path))
+
+
+def bind_mdl_material(prim, material):
+    UsdShade.MaterialBindingAPI(prim).Bind(material)
+    
+    
+    
 def create_and_bind_preview_surface_material(
     stage: Usd.Stage,
     mesh_prim: Usd.Prim,

@@ -93,18 +93,18 @@ local drone(i) =
 local people(i) = {
   stage_prefix: "Person_" + std.toString(i),
   character_name: "male_adult_police_04",
-  init_pos: [i * 1.0, 0.0, 0.0],
-  targets: rect_targets([i * 1.0, 0.0], people_rect_w, people_rect_h, 0.0),
+  init_pos: [i * 1.0, 1.0, 0.1],
+  targets: rect_targets([i * 1.0, 1.0], people_rect_w, people_rect_h, 0.1),
   loop: false,
   speed: 1.0,
 };
 
 local carter(i) = {
   stage_prefix: "Carter_" + std.toString(i),
-  init_pos: [i * 2.0, -2.0, 0.0],
+  init_pos: [i * 2.0, 3.0, 0.0],
   init_yaw: 0.0,
   usd_path: null,
-  targets: rect_targets([i * 2.0, -2.0], carter_rect_w, carter_rect_h, 0.0),
+  targets: rect_targets([i * 2.0, 3.0], carter_rect_w, carter_rect_h, 0.0),
   loop: false,
   speed: 1.0,
 };
@@ -112,8 +112,11 @@ local carter(i) = {
 // forest.jsonnet
 local forest () = {
   type: "forest",
+  // terrain_path: "/World/Terrain",
+  // root_path: "/World/Terrain/Forest",
+
   terrain_path: "/World/GroundPlane/geom",
-  root_path: "/FormGroup/Forest",
+  root_path: "/World/Forest",
 
   max_slope_deg: 30,
   tile_target_count: 100,

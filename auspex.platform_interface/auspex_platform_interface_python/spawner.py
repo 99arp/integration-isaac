@@ -19,10 +19,10 @@ from .core.default_scene_manager import DefaultSceneManager
 from pegasus.simulator.logic.vehicle_manager import VehicleManager
 from .objects.forest_config import ForestConfig, forest_config_from_dict
 from .utils.physics import setup_physics
-
+from .utils.position_helper import snap_to_terrain, ensure_terrain_collider
 
 import rclpy
-
+import omni.kit.app
 class Spawner:
 
     def __init__(self, config):
@@ -48,7 +48,7 @@ class Spawner:
             warn("RCLPY already initialized")
         # Log viewer subprocess management
         self._log_viewer_process: Optional[subprocess.Popen] = None
-        #self._start_log_viewer()
+       # self._start_log_viewer()
 
     def _get_log_ports(self) -> list[int]:
         """Extract px4_log_zmq_port from each drone config."""
@@ -152,29 +152,18 @@ class Spawner:
         try:
             #TODO : Move phyics to default secene manager and make input configurable via config file
             setup_physics(hz=60) 
-            self._default_scene_manager.load_gps_scene(self._terrain_config)
-            terrain = self._stage.GetPrimAtPath("/World/Terrain")
-            warn(f"Terrain prim type = {terrain.GetTypeName()} valid={terrain.IsValid()}")
-
-            # find a mesh if /World/Terrain is a Xform
-            mesh_prim = terrain
-            if not terrain.IsA(UsdGeom.Mesh):
-                mesh_prim = None
-                for p in Usd.PrimRange(terrain):
-                    if p.IsA(UsdGeom.Mesh):
-                        mesh_prim = p
-                        break
-            warn(f"Terrain mesh prim = {mesh_prim.GetPath() if mesh_prim else None}")
-
-            # check UV primvar
-            if mesh_prim:
-                pv = UsdGeom.PrimvarsAPI(mesh_prim).GetPrimvar("st")
-                warn(f"Has primvars:st ? {pv.IsValid()}")
-            # await self._ensure_pegasus_ready()
-            # await self.spawn_drones(self._drone_configs)
-            # await self.spawn_people(self._people_configs)
-            # await self.spawn_carters(self._carter_configs)
-            # await self.spawn_forest(self.config.get("objects", {}).get("forest", {}))
+            #self._default_scene_manager.load_gps_scene(self._terrain_config)
+            # ensure_terrain_collider()
+            self._default_scene_manager.load_ground_plane()
+            await self._ensure_pegasus_ready()
+            # cook colliders 
+            await self.pegasus_interface.world.reset_async()
+            await omni.kit.app.get_app().next_update_async() 
+            
+            #await self.spawn_drones(self._drone_configs)
+            await self.spawn_people(self._people_configs)
+            await self.spawn_carters(self._carter_configs)
+            await self.spawn_forest(self.config.get("objects", {}).get("forest", {}))
             setup_physics(hz=60) # defaults to 60 Hz and /World/PhysicsScene
         except Exception as e:
             warn(f"Spawner PLAY failed: {e}")
@@ -238,6 +227,10 @@ class Spawner:
         for person_cfg in person_configs:
             stage_prefix = person_cfg.get("stage_prefix")
             position = person_cfg.get("init_pos", [0.0, 0.0, 0.0])
+            stage = self.pegasus_interface.world.stage
+            
+           # position, normal = snap_to_terrain(stage, self._terrain_config.get("terrain_path", "/World/Terrain"), position)
+            
             character_name = person_cfg.get("character_name", None)
             
             controller  = SimplePeopleController()
@@ -264,6 +257,11 @@ class Spawner:
         for carter_cfg in carter_configs:
             stage_prefix = carter_cfg.get("stage_prefix")
             position = carter_cfg.get("init_pos", [0.0, 0.0, 0.0])
+            stage = self.pegasus_interface.world.stage
+            
+            
+            # TODO: snap does not work yet. Right now, we offset by 1m to avoid collsion. 
+            #position, normal = snap_to_terrain(stage, self._terrain_config.get("terrain_path", "/World/Terrain"), position, z_offset = 0.2)
             yaw = carter_cfg.get("init_yaw", 0.0)
             usd_path = carter_cfg.get("usd_path")
 

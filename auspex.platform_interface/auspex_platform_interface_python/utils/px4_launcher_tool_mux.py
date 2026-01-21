@@ -63,7 +63,7 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
                 level="INFO",
                 source="px4",
                 vehicle_id=self.vehicle_id,
-            )
+            )           
 
         async def pump():
             assert self.px4_process is not None

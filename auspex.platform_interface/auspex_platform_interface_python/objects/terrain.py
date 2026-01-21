@@ -15,7 +15,7 @@ from pyproj import CRS, Transformer
 from scipy.ndimage import gaussian_filter
 
 
-from pxr import UsdGeom, Usd, Vt, Gf, Sdf, UsdPhysics
+from pxr import UsdGeom, Usd, Vt, Gf, Sdf, UsdPhysics, PhysxSchema
 import omni.usd
 
 
@@ -392,7 +392,7 @@ def write_mesh(prim_path, points_u, indices, fcounts, stage, normals=None, displ
     # collision
     if collision:
         try:
-            from pxr import PhysxSchema
+
             UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
             PhysxSchema.PhysxCollisionAPI.Apply(mesh.GetPrim())
             UsdPhysics.MeshCollisionAPI.Apply(mesh.GetPrim()).CreateApproximationAttr().Set("convexHull")

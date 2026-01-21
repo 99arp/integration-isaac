@@ -32,6 +32,8 @@ from .materials import (
     clear_material_bindings_in_session,
     create_preview_surface_material,
     ensure_world_planar_st,
+    create_mdl_material,
+    bind_mdl_material
 )
 
 @dataclass 
@@ -76,9 +78,11 @@ class DefaultSceneManager:
         
         # Reset loaded objects
         self._loaded_objects = []
-        
+        t = asyncio.ensure_future(self._setup_sky_and_light())
+        t.add_done_callback(lambda tt: warn(f"[SkyTask] exception: {tt.exception()}") if tt.exception() else None)
+    
         # Load ground plane
-        self._load_ground_plane()
+        self.load_ground_plane()
         self.create_and_bind_material()
         
         # Add lighting
@@ -88,10 +92,8 @@ class DefaultSceneManager:
         #self._setup_sun(angle_deg=1.2, intensity=4000.0, az_deg=11.0, el_deg=45.0)
         
         # Setup dynamic sky
-        asyncio.ensure_future(self._setup_sky_and_light())
-        # Enable physics if configured
-        # if self._config_loader and self._config_loader.get('default_scene.physics_enabled', True):
-        #     self._setup_physics(hz= 30.0)
+
+
         self._setup_physics(hz= 60.0)
         info(f"Default scene loaded with {len(self._loaded_objects)} objects")
         return self._loaded_objects
@@ -102,24 +104,21 @@ class DefaultSceneManager:
         create_new_stage()
         self._stage =  omni.usd.get_context().get_stage()
         self._loaded_objects = []
-        
-        asyncio.ensure_future(self._setup_sky_and_light())
+        self._terrain_prim_path = config.get("prim_path", "/World/Map/Terrain")
+        self._material_path = config.get("material_path", "/World/Looks/TerrainMaterial")
+        t = asyncio.ensure_future(self._setup_sky_and_light())
+        t.add_done_callback(lambda tt: warn(f"[SkyTask] exception: {tt.exception()}") if tt.exception() else None)
 
         warn("Generating terrain...")
         generate_terrain(config)
         warn(f"Loaded GPS scene with latitude: {config.get('latitude')}, longitude: {config.get('longitude')}")
-        props = self._floor_material_properties
-        cfg = FloorMaterialConfig(
-            diffuse_texture=props.diff,
-            roughness_texture=props.rough,
-            normal_texture=getattr(props, "norm", None),
-            tiling=(float(props.tiling[0]), float(props.tiling[1])),
-            material_path=getattr(props, "material_path", "/World/Looks/FloorMaterial"),
-        )
-        material = self._create_floor_material(self._stage, cfg)
-        self._bind_floor_material(self._stage, self._stage.GetPrimAtPath("/World/Terrain"), material)
+
+
+        material = create_mdl_material(self._stage,self._material_path,"https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl", "Mulch_Dry")
+        bind_mdl_material(self._stage.GetPrimAtPath(self._terrain_prim_path), material)
+        self._setup_physics(hz= 60.0)
         return self._loaded_objects
-    def _load_ground_plane(self):
+    def load_ground_plane(self):
         """Load and configure the ground plane."""
         try:
             self._ground_plane = create_default_ground_plane(
@@ -398,7 +397,7 @@ class DefaultSceneManager:
             player.stop()
 
         if player:
-            # SunstudyPlayer documents: current_date is "year-month-day", current_time is "hours" :contentReference[oaicite:2]{index=2}
+            # SunstudyPlayer documents: current_date is "year-month-day", current_time is "hours" :contentReference
             if current_date is not None:
                 player.current_date = str(current_date)
             if current_time_h is not None:
@@ -469,6 +468,7 @@ class DefaultSceneManager:
     
     async def _setup_sky_and_light(self):
         """Setup dynamic sky and lighting asynchronously."""
+        await omni.kit.app.get_app().next_update_async()
         ok = await self.setup_dynamic_sky(
             sky_url="http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Skies/Dynamic/CloudySky.usd",
             cloud_coverage=0.5,

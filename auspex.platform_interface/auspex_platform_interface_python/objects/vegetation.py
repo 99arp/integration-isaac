@@ -80,6 +80,7 @@ class Forest:
     def _spawn_forest(self):
         cfg = self.cfg
         layer = self.stage.GetSessionLayer()
+        warn("begin forest spawn")
         with Usd.EditContext(self.stage, Usd.EditTarget(layer)):
                 root = cfg.root_path
                 self.stage.DefinePrim(root, "Xform")
@@ -127,12 +128,11 @@ class Forest:
                                 random_yaw=cfg.canopy_random_yaw
                             )
 
-                carb.log_error(f"[Forest] spawned {len(P)}/{target} instances at {inst_path}")
+                warn(f"[Forest] spawned {len(P)}/{target} instances at {inst_path}")
 
                 broken = find_broken_pointinstancers(self.stage, prefix=root)
                 if broken:
-                    carb.log_error(f"Broken PointInstancers found: {broken}")
-
+                    warn(f"Broken PointInstancers found: {broken}")
     
     
     
