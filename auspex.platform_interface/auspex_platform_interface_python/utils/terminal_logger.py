@@ -1,4 +1,3 @@
-# Drop-in replacement logger (paste as-is)
 import os
 import sys
 import traceback
@@ -32,17 +31,17 @@ def _caller_loc(skip: int = 2) -> str:
 
 def warn(msg: str, *, stacklevel: int = 0):
     loc = _caller_loc(2 + stacklevel)
-    omni.log.warn(f"{BOLD}{BOR}[AUSPEX]{RESET} {loc} {msg}{RESET}", channel=CHANNEL)
+    omni.log.warn(f"{BOLD}{BOR}warn{RESET} {loc} {msg}{RESET}", channel=CHANNEL)
 
 
 def info(msg: str, *, stacklevel: int = 0):
     loc = _caller_loc(2 + stacklevel)
-    omni.log.info(f"{MAGENTA}[AUSPEX]{RESET} {loc} {msg}{RESET}", channel=CHANNEL)
+    omni.log.info(f"{MAGENTA}warn{RESET} {loc} {msg}{RESET}", channel=CHANNEL)
 
 
 def error(msg: str, *, stacklevel: int = 0):
     loc = _caller_loc(2 + stacklevel)
-    omni.log.error(f"{BOLD}{RED}[AUSPEX]{RESET} {loc} {msg}{RESET}", channel=CHANNEL)
+    omni.log.error(f"{BOLD}{RED}warn{RESET} {loc} {msg}{RESET}", channel=CHANNEL)
 
 
 def exception(msg: str = "Exception", *, stacklevel: int = 0):
@@ -51,12 +50,5 @@ def exception(msg: str = "Exception", *, stacklevel: int = 0):
     """
     loc = _caller_loc(2 + stacklevel)
     tb = traceback.format_exc()
-    omni.log.error(f"{BOLD}{RED}[AUSPEX]{RESET} {loc} {msg}\n{tb}{RESET}", channel=CHANNEL)
+    omni.log.error(f"{BOLD}{RED}warn{RESET} {loc} {msg}\n{tb}{RESET}", channel=CHANNEL)
 
-
-# If you want the old names only, you can ignore error/exception.
-# Example:
-#   try:
-#       boom()
-#   except Exception:
-#       exception("boom() died")
