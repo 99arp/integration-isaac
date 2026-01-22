@@ -564,7 +564,7 @@ def generate_terrain(config: dict) -> None:
         if not rivers_clip.empty:
             out_geojson = os.path.join(config.temp_output_dir, "rivers_clipped.geojson")
             rivers_clip[["geometry"]].to_file(out_geojson, driver="GeoJSON")
-            warn("saved:", out_geojson)
+            warn(f"saved: {out_geojson}")
         else:
             warn("No river lines inside AOI after clip.")
     else:

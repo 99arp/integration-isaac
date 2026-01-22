@@ -163,7 +163,7 @@ local forest () = {
 
   tree_models: [
     // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Eastern_Hemlock.usd",
-    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Red_Maple.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Honey_Locust.usd",
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Largetooth_Aspen.usd",
     // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Red_Ash.usd",
   ],
@@ -193,15 +193,14 @@ local forest () = {
   debris_max_instances: 3000,
   debris_prototype_root: "DebrisPrototypes",
   debris_instancer_path: "DebrisInstancer",
-  debris_scale_multiplier: 1.0,
   shrubs_model: [
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Meadowlark.usd",
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Privet.usd"
   ]
 };
 local terrain_config = {
-  lat: 37.7749,
-  lon: 122.4194,
+  lat: 4.448249,
+  lon: 102.801803,
   pixel_size_m: 1.0,
   aoi_length_m: 1000,
   aoi_width_m: 1000,
