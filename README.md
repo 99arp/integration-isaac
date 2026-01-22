@@ -48,3 +48,10 @@ Isaac Sim extension bundle for the AUSPEX Platform Interface. It spawns PX4 mult
 - Drones do not spawn: check the `airsim_settings` path and that vehicles are `PX4Multirotor` entries.
 - PX4 connection issues: verify PX4 is running and ports match `settings.json`.
 - ROS2 topics missing: confirm `enable_ros2` and `publish_graphical_sensors` are set and ROS2 domain matches.
+
+
+
+# Notes
+
+1. gps_dev contains dev for gps scene
+2. dev contains ground plane. 

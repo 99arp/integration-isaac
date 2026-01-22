@@ -33,9 +33,10 @@ from .materials import (
     create_preview_surface_material,
     ensure_world_planar_st,
     create_mdl_material,
-    bind_mdl_material
+    bind_mdl_material,
+    apply_patchy_material_mix,
 )
-
+from .blended_material import LayeredGroundBlender
 @dataclass 
 class FloorMaterialProperties:
     diff  = "/home/qnc/Downloads/forest_floor_4k/textures/forest_floor_diff_4k.png"
@@ -104,7 +105,7 @@ class DefaultSceneManager:
         create_new_stage()
         self._stage =  omni.usd.get_context().get_stage()
         self._loaded_objects = []
-        self._terrain_prim_path = config.get("prim_path", "/World/Map/Terrain")
+        self._terrain_prim_path = config.get("prim_path", "/World/Terrain")
         self._material_path = config.get("material_path", "/World/Looks/TerrainMaterial")
         t = asyncio.ensure_future(self._setup_sky_and_light())
         t.add_done_callback(lambda tt: warn(f"[SkyTask] exception: {tt.exception()}") if tt.exception() else None)
@@ -114,8 +115,35 @@ class DefaultSceneManager:
         warn(f"Loaded GPS scene with latitude: {config.get('latitude')}, longitude: {config.get('longitude')}")
 
 
-        material = create_mdl_material(self._stage,self._material_path,"https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl", "Mulch_Dry")
-        bind_mdl_material(self._stage.GetPrimAtPath(self._terrain_prim_path), material)
+        mulch_mdl = "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl"
+        leaves_mdl = "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl"
+
+        mats = [
+            create_mdl_material(self._stage, "/World/Looks/MulchDry", mulch_mdl, "Mulch_Dry"),
+            create_mdl_material(self._stage, "/World/Looks/MulchWet", mulch_mdl, "Mulch_Wet"),
+            create_mdl_material(self._stage, "/World/Looks/MulchSun",  mulch_mdl,  "Mulch_Sun"),
+            create_mdl_material(self._stage, "/World/Looks/Leaves",  leaves_mdl,  "ground_leaves_green"),
+            ]
+
+        blender = LayeredGroundBlender(self._stage)
+        blender.bind(
+            terrain_prim_path= self._terrain_prim_path,
+            material_path= self._material_path,
+            layers=  [
+                (leaves_mdl, "Ground_Aggregate_Heavy_Moss"),
+                (mulch_mdl, "Mulch_Dry"),
+                (leaves_mdl, "Ground_Aggregate_Slightly_Mossy"),
+                (leaves_mdl, "Ground_Aggregate_Exposed"),
+            ],
+            uv_primvar="st",
+            mask_res=1024,
+            base_freq=6,
+            octaves=5,
+            softness=0.08,
+            coverages=[0.28, 0.12, 0.12],
+            seed=42,
+                
+        )
         self._setup_physics(hz= 60.0)
         return self._loaded_objects
     def load_ground_plane(self):

@@ -245,8 +245,116 @@ def create_mdl_material(stage, mtl_path: str, mdl_url: str, sub_id: str) -> UsdS
 
 def bind_mdl_material(prim, material):
     UsdShade.MaterialBindingAPI(prim).Bind(material)
-    
-    
+
+
+
+def _get_mesh_prims_under(stage, root_path: str):
+    root = stage.GetPrimAtPath(root_path)
+    if not root.IsValid():
+        raise RuntimeError(f"Invalid terrain path: {root_path}")
+
+    meshes = []
+    for prim in Usd.PrimRange(root):
+        if prim.IsA(UsdGeom.Mesh):
+            meshes.append(prim)
+
+    # If the root itself is a Mesh, PrimRange includes it, but keep this safe anyway
+    if root.IsA(UsdGeom.Mesh) and root not in meshes:
+        meshes.append(root)
+
+    if not meshes:
+        raise RuntimeError(f"No Mesh prims found under: {root_path}")
+
+    return meshes
+
+
+def _clear_existing_material_subsets(stage, mesh_prim):
+    # remove old GeomSubsets so re-running doesn't stack junk
+    for child in list(mesh_prim.GetChildren()):
+        if child.GetTypeName() == "GeomSubset":
+            stage.RemovePrim(child.GetPath())
+
+
+def apply_patchy_material_mix(stage,
+                             terrain_path: str,
+                             materials: list,      # list[UsdShade.Material]
+                             probs=None,           # e.g. [0.6, 0.25, 0.15]
+                             seed: int = 123,
+                             patch_size: float = 2.0):
+    """
+    Hard-patch mixing across terrain using face subsets.
+    patch_size is in stage units (meters if your stage units are meters).
+    """
+
+    if not materials or len(materials) < 2:
+        raise ValueError("Need at least 2 materials to mix")
+
+    if probs is None:
+        probs = np.ones(len(materials), dtype=np.float64) / len(materials)
+    else:
+        probs = np.asarray(probs, dtype=np.float64)
+        probs = probs / probs.sum()
+
+    up = UsdGeom.GetStageUpAxis(stage)
+    use_xy = (up == UsdGeom.Tokens.z)  # Z-up => ground plane is X,Y. Y-up => ground plane is X,Z.
+
+    rng = np.random.default_rng(seed)
+
+    for mesh_prim in _get_mesh_prims_under(stage, terrain_path):
+        mesh = UsdGeom.Mesh(mesh_prim)
+
+        points = np.asarray(mesh.GetPointsAttr().Get(), dtype=np.float64)
+        fcounts = np.asarray(mesh.GetFaceVertexCountsAttr().Get(), dtype=np.int32)
+        findices = np.asarray(mesh.GetFaceVertexIndicesAttr().Get(), dtype=np.int32)
+
+        if len(fcounts) == 0:
+            continue
+
+        _clear_existing_material_subsets(stage, mesh_prim)
+
+        # Compute face centroids
+        n_faces = len(fcounts)
+        centroids = np.zeros((n_faces, 3), dtype=np.float64)
+        cursor = 0
+        for f, c in enumerate(fcounts):
+            vids = findices[cursor:cursor + c]
+            cursor += c
+            centroids[f] = points[vids].mean(axis=0)
+
+        # Pick grid cell on ground plane
+        if patch_size <= 0:
+            mat_id = rng.choice(len(materials), size=n_faces, p=probs).astype(np.int32)
+        else:
+            if use_xy:
+                a = np.floor(centroids[:, 0] / patch_size).astype(np.int64)  # X
+                b = np.floor(centroids[:, 1] / patch_size).astype(np.int64)  # Y
+            else:
+                a = np.floor(centroids[:, 0] / patch_size).astype(np.int64)  # X
+                b = np.floor(centroids[:, 2] / patch_size).astype(np.int64)  # Z
+
+            cell_hash = a * 73856093 ^ b * 19349663
+            uniq = np.unique(cell_hash)
+
+            cell_choice = {h: int(rng.choice(len(materials), p=probs)) for h in uniq}
+            mat_id = np.array([cell_choice[h] for h in cell_hash], dtype=np.int32)
+
+        # Partition for material binding
+        UsdGeom.Subset.SetFamilyType(mesh, "materialBind", UsdGeom.Tokens.partition)
+
+        for i, mat in enumerate(materials):
+            face_ids = np.nonzero(mat_id == i)[0].astype(np.int32)
+            if face_ids.size == 0:
+                continue
+
+            subset = UsdGeom.Subset.CreateGeomSubset(
+                mesh,
+                subsetName=f"mat_{i}",
+                elementType=UsdGeom.Tokens.face,
+                indices=Vt.IntArray(face_ids.tolist()),
+                familyName="materialBind",
+            )
+
+            UsdShade.MaterialBindingAPI(subset.GetPrim()).Bind(mat)
     
 def create_and_bind_preview_surface_material(
     stage: Usd.Stage,
@@ -286,3 +394,5 @@ def create_and_bind_preview_surface_material(
     )
 
     return material
+
+

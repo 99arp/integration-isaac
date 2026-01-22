@@ -372,7 +372,92 @@ def to_vt_vec3f(a_np):
         out[i] = Gf.Vec3f(float(a[i,0]), float(a[i,1]), float(a[i,2]))
     return out
 
-def write_mesh(prim_path, points_u, indices, fcounts, stage, normals=None, display_rgb=(0.6,0.7,0.6), collision=True):
+def add_layer_weights_primvars(mesh: UsdGeom.Mesh,
+                               stage,
+                               points_u: np.ndarray,
+                               normals: np.ndarray,
+                               layers=3,
+                               seed=42):
+    pts = np.asarray(points_u, dtype=np.float32)
+    nrm = np.asarray(normals, dtype=np.float32)
+
+    up = UsdGeom.GetStageUpAxis(stage)
+    up_vec = np.array([0,0,1], dtype=np.float32) if up == UsdGeom.Tokens.z else np.array([0,1,0], dtype=np.float32)
+
+    # flatness 0..1
+    flat = np.clip((nrm * up_vec[None, :]).sum(axis=1), 0.0, 1.0)
+    steep = 1.0 - flat
+
+    # height normalized 0..1 on ground-up axis
+    h = pts[:, 2] if up == UsdGeom.Tokens.z else pts[:, 1]
+    h01 = (h - h.min()) / max((h.max() - h.min()), 1e-6)
+
+    # cheap noise from position (deterministic, no deps)
+    # (good enough for variation)
+    x = pts[:, 0] * 0.15
+    y = (pts[:, 1] if up == UsdGeom.Tokens.z else pts[:, 2]) * 0.15
+    noise = np.sin(x + seed) * np.cos(y - seed * 0.37)
+    noise = (noise * 0.5 + 0.5).astype(np.float32)  # 0..1
+
+    # --- weights (edit these rules) ---
+    # wet: low areas + not too steep
+    w_wet = np.clip((0.55 - h01) / 0.55, 0.0, 1.0) * np.clip(flat, 0.0, 1.0)
+
+    # leaves: prefers flatter areas + noise
+    w_leaves = (flat ** 2.5) * (0.3 + 0.7 * noise)
+
+    # dry: the rest
+    w_dry = 1.0 - (w_wet + w_leaves)
+
+    W = np.stack([w_dry, w_wet, w_leaves], axis=1)
+    W = np.clip(W, 0.0, 1.0)
+    W = W / np.maximum(W.sum(axis=1, keepdims=True), 1e-6)
+
+    # write as a float3 primvar called "layerWeights"
+    primvars = UsdGeom.PrimvarsAPI(mesh.GetPrim())
+    pv = primvars.CreatePrimvar("layerWeights", Sdf.ValueTypeNames.Float3Array, UsdGeom.Tokens.vertex)
+    pv.Set(Vt.Vec3fArray([Gf.Vec3f(float(a), float(b), float(c)) for a,b,c in W]))
+
+
+
+def add_planar_uvs_ground(mesh: UsdGeom.Mesh,
+                          points_u: np.ndarray,
+                          stage,
+                          tile_size: float = 2.0,   # meters per texture repeat
+                          offset_to_min=True):
+    """
+    Planar UVs on the *ground plane* based on stage up-axis.
+    - Z-up  -> use X,Y
+    - Y-up  -> use X,Z
+    tile_size: smaller => more repeats; larger => bigger tex features
+    """
+
+    pts = np.asarray(points_u, dtype=np.float64)
+    up = UsdGeom.GetStageUpAxis(stage)
+
+    if up == UsdGeom.Tokens.z:
+        u = pts[:, 0] / tile_size   # X
+        v = pts[:, 1] / tile_size   # Y  (ground)
+    else:
+        u = pts[:, 0] / tile_size   # X
+        v = pts[:, 2] / tile_size   # Z  (ground if Y-up)
+
+    if offset_to_min:
+        u -= u.min()
+        v -= v.min()
+
+    st = Vt.Vec2fArray([Gf.Vec2f(float(uu), float(vv)) for uu, vv in zip(u, v)])
+
+    primvars = UsdGeom.PrimvarsAPI(mesh.GetPrim())
+    pv = primvars.GetPrimvar("st")
+    if not pv:
+        pv = primvars.CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
+
+    pv.Set(st)
+
+
+
+def write_mesh(prim_path, points_u, indices, fcounts, stage, normals=None, display_rgb=(0.6,0.7,0.6), collision=True, add_uvs = True):
     mesh = UsdGeom.Mesh.Define(stage, Sdf.Path(prim_path))
     mesh.CreateSubdivisionSchemeAttr().Set("none")
     mesh.CreateDoubleSidedAttr().Set(True)
@@ -395,11 +480,12 @@ def write_mesh(prim_path, points_u, indices, fcounts, stage, normals=None, displ
 
             UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
             PhysxSchema.PhysxCollisionAPI.Apply(mesh.GetPrim())
-            UsdPhysics.MeshCollisionAPI.Apply(mesh.GetPrim()).CreateApproximationAttr().Set("convexHull")
+            UsdPhysics.MeshCollisionAPI.Apply(mesh.GetPrim()).CreateApproximationAttr().Set("mesh")
         except Exception:
             pass
+    if add_uvs:
+        add_planar_uvs_ground(mesh, points_u, stage, tile_size=2.0)
     return mesh
-
 
 
 @dataclass
@@ -520,4 +606,5 @@ def generate_terrain(config: dict) -> None:
     pts_top_u = pts_top_m * units_per_meter
     nrm_top = compute_vertex_normals(pts_top_u, idx_top)
     mesh_top = write_mesh(config.prim_path, pts_top_u, idx_top, fcnt_top,stage, nrm_top, collision=True)
-    return mesh_top
+    mesh = add_layer_weights_primvars(mesh_top, stage, pts_top_u, nrm_top, layers=3, seed=42)
+    return mesh
