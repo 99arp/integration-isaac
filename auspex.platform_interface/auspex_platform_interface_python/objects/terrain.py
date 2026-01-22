@@ -20,6 +20,7 @@ import omni.usd
 
 
 from ..utils.terminal_logger import info, warn
+from .river_debug import add_river_curves
 
 def utm_epsg_from_lonlat(lon, lat):
     zone = int((lon + 180) // 6) + 1
@@ -502,9 +503,17 @@ class TerrainConfig:
     ot_api_key: str 
     temp_output_dir: str = "/tmp/auspex_terrain"
     prim_path : str = "/World/Terrain"
+    river_path: str = "/World/River"
+    river_curve_width_m: float = 5.0
+    river_curve_z_offset_m: float = 0.05
+    river_curve_color: tuple = (0.1, 0.3, 0.8)
+    river_debug_curves: bool = True
 
 
 def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
+    color = d.get("river_curve_color", (0.1, 0.3, 0.8))
+    if not color:
+        color = (0.1, 0.3, 0.8)
     return TerrainConfig(
         lat=float(d["lat"]),
         lon=float(d["lon"]),
@@ -517,7 +526,12 @@ def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
         dem_type=str(d.get("dem_type", "COP30")),
         ot_api_key=str(d.get("ot_api_key", "")),
         temp_output_dir=str(d.get("temp_output_dir", "/tmp/auspex_terrain")),
-        prim_path=str(d.get("prim_path", "/World/Terrain"))
+        prim_path=str(d.get("prim_path", "/World/Terrain")),
+        river_path=str(d.get("river_path", "/World/River")),
+        river_curve_width_m=float(d.get("river_curve_width_m", d.get("river_width_m", 20.0))),
+        river_curve_z_offset_m=float(d.get("river_curve_z_offset_m", 0.05)),
+        river_curve_color=tuple(float(x) for x in color),
+        river_debug_curves=bool(d.get("river_debug_curves", True)),
     )
 
 
@@ -544,7 +558,8 @@ def generate_terrain(config: dict) -> None:
     
     aoi_utm_gdf = gpd.GeoDataFrame(geometry=[box(min_x, min_y, max_x, max_y)], crs=utm_epsg) 
     
-    out_geojson = None 
+    out_geojson = None
+    rivers_clip = gpd.GeoDataFrame(geometry=[], crs=utm_epsg)
     warn("Processing rivers...")
     if not rivers_wgs.empty:
         rivers_utm = rivers_wgs.to_crs(utm_epsg)
@@ -607,4 +622,22 @@ def generate_terrain(config: dict) -> None:
     nrm_top = compute_vertex_normals(pts_top_u, idx_top)
     mesh_top = write_mesh(config.prim_path, pts_top_u, idx_top, fcnt_top,stage, nrm_top, collision=True)
     mesh = add_layer_weights_primvars(mesh_top, stage, pts_top_u, nrm_top, layers=3, seed=42)
+
+    if config.river_debug_curves and config.river_path and not rivers_clip.empty:
+        river_count = add_river_curves(
+            stage,
+            rivers_clip,
+            root_path=config.river_path,
+            min_x=min_x,
+            min_y=min_y,
+            cell_x=cell_x,
+            cell_y=cell_y,
+            z_grid=Z,
+            units_per_meter=units_per_meter,
+            width_m=config.river_curve_width_m,
+            color=config.river_curve_color,
+            z_offset_m=config.river_curve_z_offset_m,
+            source_geojson=out_geojson,
+        )
+        warn(f"[River] curves created: {river_count} at {config.river_path}")
     return mesh

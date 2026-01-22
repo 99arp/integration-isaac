@@ -1,7 +1,7 @@
 import numpy as np
 from pxr import UsdGeom, Usd, Gf, Sdf
 from typing import Tuple, List
-from .forest_config import Glade
+from .forest_config import Glade, Pond
 from ..utils.terminal_logger import warn
 
 def triangulate(counts, indices) -> np.ndarray:
@@ -93,6 +93,9 @@ def define_prototypes(stage: Usd.Stage, root_path: str, assets: Tuple[str, ...],
         stage_mpu_val = stage_mpu(stage)
     for i, asset in enumerate(assets):
         p = f"{root_path}/Proto_{i}"
+        existing = stage.GetPrimAtPath(p)
+        if existing and existing.IsValid():
+            stage.RemovePrim(Sdf.Path(p))
         prim = stage.DefinePrim(p, "Xform")
 
         prim.GetPayloads().AddPayload(asset)   # <-- key change
@@ -131,7 +134,7 @@ def mesh_tris_world(mesh_prim: Usd.Prim):
     return A, B, C, normals, areas, P
 
 
-def mask_glades(P: np.ndarray, glades: Tuple[Glade, ...]) -> np.ndarray:
+def mask_glades(P: np.ndarray, glades: Tuple[Glade | Pond, ...]) -> np.ndarray:
     if not glades:
         return np.ones(len(P), dtype=bool)
     keep = np.ones(len(P), dtype=bool)
@@ -143,7 +146,7 @@ def mask_glades(P: np.ndarray, glades: Tuple[Glade, ...]) -> np.ndarray:
         keep &= (d2 > r2)
     return keep
 
-def mask_glade_rings(P: np.ndarray, glades: Tuple[Glade, ...],
+def mask_glade_rings(P: np.ndarray, glades: Tuple[Glade | Pond, ...],
                      ring_width_m: float, inner_offset_m: float = 0.0) -> np.ndarray:
     if not glades or ring_width_m <= 0:
         return np.zeros(len(P), dtype=bool)

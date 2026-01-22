@@ -479,3 +479,53 @@ def create_and_bind_preview_surface_material(
 
     return material
 
+
+def create_preview_color_material(
+    stage: Usd.Stage,
+    material_path: str,
+    *,
+    color: Tuple[float, float, float] = (0.1, 0.3, 0.6),
+    roughness: float = 0.05,
+    metallic: float = 0.0,
+    opacity: float = 0.6,
+    ior: float = 1.33,
+    specular: float = 0.5,
+    clear_existing_material: bool = True,
+    edit_in_session_layer: bool = True,
+) -> UsdShade.Material:
+    """Create a simple UsdPreviewSurface material with constant inputs (no textures)."""
+
+    if not stage:
+        raise RuntimeError("No USD stage open")
+
+    edit_layer = stage.GetSessionLayer() if edit_in_session_layer else stage.GetEditTarget().GetLayer()
+    with Usd.EditContext(stage, Usd.EditTarget(edit_layer)):
+        stage.DefinePrim("/World/Looks", "Scope")
+
+        if clear_existing_material:
+            existing = stage.GetPrimAtPath(material_path)
+            if existing and existing.IsValid():
+                stage.RemovePrim(Sdf.Path(material_path))
+
+        mtl_prim = stage.DefinePrim(material_path, "Material")
+        material = UsdShade.Material(mtl_prim)
+
+        surf_path = material_path + "/PreviewSurface"
+        surf = UsdShade.Shader.Define(stage, surf_path)
+        surf.CreateIdAttr("UsdPreviewSurface")
+        surf.CreateOutput("surface", Sdf.ValueTypeNames.Token)
+
+        surf.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(
+            Gf.Vec3f(float(color[0]), float(color[1]), float(color[2]))
+        )
+        surf.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(float(roughness))
+        surf.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(float(metallic))
+        surf.CreateInput("opacity", Sdf.ValueTypeNames.Float).Set(float(opacity))
+        surf.CreateInput("ior", Sdf.ValueTypeNames.Float).Set(float(ior))
+        surf.CreateInput("specularColor", Sdf.ValueTypeNames.Color3f).Set(
+            Gf.Vec3f(float(specular), float(specular), float(specular))
+        )
+
+        material.CreateSurfaceOutput().ConnectToSource(surf, "surface")
+
+    return material

@@ -122,7 +122,7 @@ local forest () = {
   tile_target_count: 100,
   oversample_factor: 1.6,
 
-  canopy_density_per_m2: 0.05,
+  canopy_density_per_m2: 0.125,
   canopy_min_spacing_m: 4.0,
   canopy_random_yaw: false,
   canopy_jitter_range_m: [0.3, 1.15],
@@ -140,6 +140,10 @@ local forest () = {
     { center: [5, 5], radius: 4 },
     { center: [15, 15], radius: 4 },
   ],
+  ponds: [
+    { center: [25, 25], radius: 3 },
+    { center: [30, 30], radius: 3 },
+  ],
 
   glade_grass_ring_width_m: 1.5,
   glade_grass_density_per_m2: 0.4,
@@ -152,6 +156,28 @@ local forest () = {
   glade_material_mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
   glade_material_sub_id: "Mulch_Wet",
   glade_material_path: "/World/Looks/GladeMulchWet",
+  glade_use_discs: true,
+  glade_disc_height_m: 0.3,
+  disc_z_offset_m: 0.01,
+  pond_material_path: "/World/Looks/PondWater",
+  pond_material_mdl_url: "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/vMaterials_2/Liquids/Water_Murky_Perlinwaves.mdl",
+  pond_material_sub_id: "Water_Murky_Perlinwaves_Green_Pond",
+  pond_material_color: [0.1, 0.35, 0.6],
+  pond_material_opacity: 0.6,
+  pond_material_roughness: 0.05,
+  pond_material_ior: 1.33,
+
+  pond_grass_ring_width_m: 1.5,
+  pond_grass_density_per_m2: 0.4,
+  pond_grass_ring_count: 10,
+  pond_use_discs: true,
+  pond_disc_height_m: 0.3,
+  pond_grass_min_spacing_m: 0.4,
+  pond_grass_random_yaw: true,
+  pond_grass_jitter_range_m: [0.7, 1.2],
+  pond_grass_max_instances: 5000,
+  pond_grass_prototype_root: "PondGrassPrototypes",
+  pond_grass_instancer_path: "PondGrassInstancer",
 
   grass_density_per_m2: 0.1,
   grass_min_spacing_m: 0.5,
@@ -179,10 +205,7 @@ local forest () = {
   shrubs_max_instances: 4000,
   shrubs_prototype_root: "ShrubPrototypes",
   shrubs_instancer_path: "ShrubInstancer",
-  debris_models: [
-    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Debris/fallcluster2.usd"
-
-  ],
+  debris_models: [],
   debris_cluster_density_per_m2: 0.0006,
   debris_cluster_radius_m: 2.0,
   debris_cluster_size_range: [3, 8],
@@ -199,8 +222,8 @@ local forest () = {
   ]
 };
 local terrain_config = {
-  lat: 4.448249,
-  lon: 102.801803,
+  lat: 37.7749,
+  lon: -122.4194,
   pixel_size_m: 1.0,
   aoi_length_m: 1000,
   aoi_width_m: 1000,

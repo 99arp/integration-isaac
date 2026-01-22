@@ -6,8 +6,8 @@ import omni.usd
 import numpy as np
 
 from .forest_utils import triangulate, world_points, mask_glades, mask_glade_rings, mask_min_spacing_cell, mesh_tris_world, define_prototypes, TerrainSampler 
-from ..core.materials import create_mdl_material, apply_glade_material_subsets
-from pxr import Sdf, UsdGeom, Usd, Vt, Gf
+from ..core.materials import create_mdl_material, apply_glade_material_subsets, create_preview_color_material
+from pxr import Sdf, UsdGeom, Usd, Vt, Gf, UsdShade
 from typing import List, Tuple
 
 import carb 
@@ -54,6 +54,70 @@ def set_orientations(orient_attr, count: int, random_yaw: bool):
         orient_attr.Set(Vt.QuathArray([Gf.Quath(float(c[i]), 0, 0, float(s[i])) for i in range(count)]))
     else:
         orient_attr.Set(Vt.QuatfArray([Gf.Quatf(float(c[i]), 0, 0, float(s[i])) for i in range(count)]))
+
+
+def _plane_z_from_tri(x, y, A, B, C):
+    v1 = B - A
+    v2 = C - A
+    n = np.cross(v1, v2)
+    a, b, c = n[0], n[1], n[2]
+    if abs(c) < 1e-12:
+        return float((A[2] + B[2] + C[2]) / 3.0)
+    return float(A[2] - (a * (x - A[0]) + b * (y - A[1])) / c)
+
+
+def _make_circle_discs(
+    stage: Usd.Stage,
+    root_path: str,
+    centers,
+    radii,
+    A,
+    B,
+    C,
+    *,
+    height_m: float,
+    z_offset_m: float,
+    color=(0.1, 0.4, 0.8),
+    material: UsdShade.Material | None = None,
+):
+    if not stage:
+        return 0
+
+    root_prim = stage.GetPrimAtPath(root_path)
+    if root_prim and root_prim.IsValid():
+        stage.RemovePrim(Sdf.Path(root_path))
+
+    stage.DefinePrim(root_path, "Xform")
+    centroids = (A + B + C) / 3.0
+    count = 0
+    for i, (c, r) in enumerate(zip(centers, radii)):
+        cx, cy = float(c[0]), float(c[1])
+        dxy = np.linalg.norm(centroids[:, :2] - np.array([[cx, cy]]), axis=1)
+        tid = int(np.argmin(dxy))
+        z = _plane_z_from_tri(cx, cy, A[tid], B[tid], C[tid])
+
+        cyl_path = f"{root_path}/Disc_{i:02d}"
+        cyl = UsdGeom.Cylinder.Define(stage, Sdf.Path(cyl_path))
+        cyl.CreateRadiusAttr().Set(float(r))
+        cyl.CreateHeightAttr().Set(float(height_m))
+        cyl.CreateAxisAttr().Set("Z")
+        cyl.CreateDoubleSidedAttr().Set(True)
+
+        prim = stage.GetPrimAtPath(cyl_path)
+        xform_api = UsdGeom.XformCommonAPI(prim)
+        xform_api.SetTranslate(Gf.Vec3d(float(cx), float(cy), float(z + z_offset_m + 0.5 * height_m)))
+
+        dc = UsdGeom.PrimvarsAPI(cyl.GetPrim()).CreatePrimvar(
+            "displayColor", Sdf.ValueTypeNames.Color3fArray, UsdGeom.Tokens.constant
+        )
+        dc.Set(Vt.Vec3fArray([Gf.Vec3f(float(color[0]), float(color[1]), float(color[2]))]))
+
+        if material:
+            UsdShade.MaterialBindingAPI(cyl.GetPrim()).Bind(material)
+
+        count += 1
+
+    return count
 
 
 
@@ -137,8 +201,11 @@ class Forest:
                 # filters
                 
                 keep = np.ones(len(P), dtype=bool)
-                keep&= mask_glades(P, cfg.glades)
-                keep&= mask_min_spacing_cell(P, cfg.canopy_min_spacing_m)
+                if cfg.glades:
+                    keep &= mask_glades(P, cfg.glades)
+                if cfg.ponds:
+                    keep &= mask_glades(P, cfg.ponds)
+                keep &= mask_min_spacing_cell(P, cfg.canopy_min_spacing_m)
                 P = P[keep]
                 
                 if len(P) == 0:
@@ -182,6 +249,8 @@ class Forest:
                             keep_grass &= mask_glades(P_grass, cfg.glades)
                             if cfg.glade_grass_ring_width_m > 0:
                                 keep_grass &= ~mask_glade_rings(P_grass, cfg.glades, cfg.glade_grass_ring_width_m)
+                        if cfg.ponds:
+                            keep_grass &= mask_glades(P_grass, cfg.ponds)
                         keep_grass &= mask_min_spacing_cell(P_grass, cfg.grass_min_spacing_m)
                         P_grass = P_grass[keep_grass]
 
@@ -226,6 +295,8 @@ class Forest:
                             keep_shrub &= mask_glades(P_shrub, cfg.glades)
                             if cfg.glade_grass_ring_width_m > 0:
                                 keep_shrub &= ~mask_glade_rings(P_shrub, cfg.glades, cfg.glade_grass_ring_width_m)
+                        if cfg.ponds:
+                            keep_shrub &= mask_glades(P_shrub, cfg.ponds)
                         keep_shrub &= mask_min_spacing_cell(P_shrub, cfg.shrubs_min_spacing_m)
                         P_shrub = P_shrub[keep_shrub]
 
@@ -285,6 +356,8 @@ class Forest:
                                 keep_debris &= mask_glades(P_debris, cfg.glades)
                                 if cfg.glade_grass_ring_width_m > 0:
                                     keep_debris &= ~mask_glade_rings(P_debris, cfg.glades, cfg.glade_grass_ring_width_m)
+                            if cfg.ponds:
+                                keep_debris &= mask_glades(P_debris, cfg.ponds)
                             keep_debris &= mask_min_spacing_cell(P_debris, cfg.debris_min_spacing_m)
                             P_debris = P_debris[keep_debris]
 
@@ -318,38 +391,62 @@ class Forest:
                             else:
                                 warn("[Forest] debris skipped: no valid points after filtering")
 
-                # Glade grass ring placement
+                # Glade grass ring placement (local sampling around each glade)
                 if cfg.glades and cfg.grass_models and cfg.glade_grass_ring_width_m > 0:
-                    ring_area_m2 = 0.0
+                    centroids_xy = ((A + B + C) * (1.0 / 3.0))[:, :2]
+                    all_glade_points = []
+                    total_target = 0
+
                     for g in cfg.glades:
                         r = float(g.radius_m)
                         w = float(cfg.glade_grass_ring_width_m)
-                        ring_area_m2 += np.pi * ((r + w) ** 2 - r ** 2)
+                        ring_area_m2 = float(np.pi) * ((r + w) ** 2 - r ** 2)
+                        target = int(cfg.glade_grass_density_per_m2 * ring_area_m2)
+                        target = min(int(cfg.glade_grass_max_instances), max(0, target))
+                        if ring_area_m2 <= 0 or target <= 0:
+                            continue
 
-                    target_grass = int(cfg.glade_grass_density_per_m2 * ring_area_m2)
-                    target_grass = min(int(cfg.glade_grass_max_instances), max(0, target_grass))
+                        total_target += target
+                        cx, cy = float(g.center_xy_m[0]), float(g.center_xy_m[1])
+                        margin = max(float(w), float(cfg.glade_grass_min_spacing_m), 1.0)
+                        r_sel = float(r + w + margin)
+                        d2 = (centroids_xy[:, 0] - cx) ** 2 + (centroids_xy[:, 1] - cy) ** 2
+                        tri_mask = d2 <= (r_sel * r_sel)
 
-                    if ring_area_m2 <= 0 or target_grass <= 0:
-                        warn("[Forest] glade grass skipped: zero ring area or target count")
-                    else:
-                        ring_frac = ring_area_m2 / max(area_m2, 1e-6)
-                        sample_target = int(np.ceil(target_grass / max(ring_frac, 1e-6)))
-                        sample_target = max(sample_target, target_grass)
-                        sample_cap = max(int(cfg.glade_grass_max_instances) * 50, target_grass)
-                        if sample_target > sample_cap:
-                            warn(f"[Forest] glade grass sample capped: {sample_target} -> {sample_cap}")
-                            sample_target = sample_cap
+                        if np.count_nonzero(tri_mask) >= 10:
+                            local_sampler = TerrainSampler(A[tri_mask], B[tri_mask], C[tri_mask], areas[tri_mask])
+                        else:
+                            local_sampler = sampler
 
-                        warn(f"[Forest] glade grass ring_area={ring_area_m2:.2f}m2 "
-                             f"terrain_area={area_m2:.2f}m2 target={target_grass} sample={sample_target}")
+                        candidate = max(int(target * 4), target + 50, 200)
+                        cap = 20000
+                        attempts = 0
+                        glade_points = []
 
-                        P_grass = sampler.sample(sample_target, oversample=cfg.oversample_factor)
-                        keep_grass = mask_glade_rings(P_grass, cfg.glades, cfg.glade_grass_ring_width_m)
-                        keep_grass &= mask_min_spacing_cell(P_grass, cfg.glade_grass_min_spacing_m)
+                        while attempts < 3 and sum(len(x) for x in glade_points) < target:
+                            n = min(cap, candidate * (2 ** attempts))
+                            P_try = local_sampler.sample(n, oversample=1.0)
+                            keep = mask_glade_rings(P_try, (g,), cfg.glade_grass_ring_width_m)
+                            if cfg.ponds:
+                                keep &= mask_glades(P_try, cfg.ponds)
+                            P_try = P_try[keep]
+                            if len(P_try) > 0:
+                                glade_points.append(P_try)
+                            attempts += 1
+
+                        if glade_points:
+                            P_glade = np.concatenate(glade_points, axis=0)
+                            if len(P_glade) > target:
+                                sel = np.random.choice(len(P_glade), size=target, replace=False)
+                                P_glade = P_glade[sel]
+                            all_glade_points.append(P_glade)
+
+                    if all_glade_points:
+                        P_grass = np.concatenate(all_glade_points, axis=0)
+                        keep_grass = mask_min_spacing_cell(P_grass, cfg.glade_grass_min_spacing_m)
                         P_grass = P_grass[keep_grass]
-
-                        if len(P_grass) > target_grass:
-                            sel = np.random.choice(len(P_grass), size=target_grass, replace=False)
+                        if total_target > 0 and len(P_grass) > total_target:
+                            sel = np.random.choice(len(P_grass), size=total_target, replace=False)
                             P_grass = P_grass[sel]
 
                         if len(P_grass) > 0:
@@ -369,9 +466,99 @@ class Forest:
                                 random_yaw=cfg.glade_grass_random_yaw,
                                 proto_indices=proto_idx,
                             )
-                            warn(f"[Forest] spawned {len(P_grass)}/{target_grass} glade grass instances at {grass_inst_path}")
+                            warn(f"[Forest] spawned {len(P_grass)}/{total_target} glade grass instances at {grass_inst_path}")
                         else:
                             warn("[Forest] glade grass skipped: no points landed in ring mask")
+                    else:
+                        warn("[Forest] glade grass skipped: no glade points generated")
+
+                # Pond ring placement (uses pond_grass_models or falls back to grass_models)
+                if cfg.ponds:
+                    pond_models = cfg.pond_grass_models if cfg.pond_grass_models else cfg.grass_models
+                    if pond_models and cfg.pond_grass_ring_width_m > 0:
+                        centroids_xy = ((A + B + C) * (1.0 / 3.0))[:, :2]
+                        all_pond_points = []
+                        total_target = 0
+
+                        for p in cfg.ponds:
+                            r = float(p.radius_m)
+                            w = float(cfg.pond_grass_ring_width_m)
+
+                            if cfg.pond_grass_ring_count > 0:
+                                target = int(cfg.pond_grass_ring_count)
+                            else:
+                                ring_area_m2 = float(np.pi) * ((r + w) ** 2 - r ** 2)
+                                target = int(cfg.pond_grass_density_per_m2 * ring_area_m2)
+
+                            target = min(int(cfg.pond_grass_max_instances), max(0, target))
+                            if target <= 0:
+                                continue
+
+                            total_target += target
+                            cx, cy = float(p.center_xy_m[0]), float(p.center_xy_m[1])
+                            margin = max(float(w), float(cfg.pond_grass_min_spacing_m), 1.0)
+                            r_sel = float(r + w + margin)
+                            d2 = (centroids_xy[:, 0] - cx) ** 2 + (centroids_xy[:, 1] - cy) ** 2
+                            tri_mask = d2 <= (r_sel * r_sel)
+
+                            if np.count_nonzero(tri_mask) >= 10:
+                                local_sampler = TerrainSampler(A[tri_mask], B[tri_mask], C[tri_mask], areas[tri_mask])
+                            else:
+                                local_sampler = sampler
+
+                            candidate = max(int(target * 20), 200)
+                            cap = 5000
+                            attempts = 0
+                            pond_points = []
+
+                            while attempts < 2 and sum(len(x) for x in pond_points) < target:
+                                n = min(cap, candidate * (2 ** attempts))
+                                P_try = local_sampler.sample(n, oversample=1.0)
+                                keep = mask_glade_rings(P_try, (p,), cfg.pond_grass_ring_width_m)
+                                if cfg.glades:
+                                    keep &= mask_glades(P_try, cfg.glades)
+                                P_try = P_try[keep]
+                                if len(P_try) > 0:
+                                    pond_points.append(P_try)
+                                attempts += 1
+
+                            if pond_points:
+                                P_pond = np.concatenate(pond_points, axis=0)
+                                if len(P_pond) >= target:
+                                    angles = np.arctan2(P_pond[:, 1] - cy, P_pond[:, 0] - cx)
+                                    order = np.argsort(angles)
+                                    pick_idx = np.linspace(0, len(order) - 1, num=target, dtype=int)
+                                    P_pond = P_pond[order[pick_idx]]
+                                all_pond_points.append(P_pond)
+
+                        if all_pond_points:
+                            P_grass = np.concatenate(all_pond_points, axis=0)
+                            if total_target > 0 and len(P_grass) > total_target:
+                                sel = np.random.choice(len(P_grass), size=total_target, replace=False)
+                                P_grass = P_grass[sel]
+
+                            if len(P_grass) > 0:
+                                grass_proto_root = f"{root}/{cfg.pond_grass_prototype_root}"
+                                grass_inst_path = f"{root}/{cfg.pond_grass_instancer_path}"
+                                grass_proto_paths = define_prototypes(self.stage, grass_proto_root, pond_models)
+                                proto_idx = _balanced_proto_indices(len(P_grass), len(grass_proto_paths))
+                                if len(grass_proto_paths) > 1:
+                                    uniq, counts = np.unique(proto_idx, return_counts=True)
+                                    warn(f"[Forest] pond grass proto counts: {dict(zip(uniq.tolist(), counts.tolist()))}")
+                                write_point_instancer(
+                                    self.stage,
+                                    grass_inst_path,
+                                    grass_proto_paths,
+                                    P_grass.astype(np.float32, copy=False),
+                                    scale_jitter=cfg.pond_grass_jitter_range,
+                                    random_yaw=cfg.pond_grass_random_yaw,
+                                    proto_indices=proto_idx,
+                                )
+                                warn(f"[Forest] pond grass spawned {len(P_grass)}/{total_target} instances at {grass_inst_path}")
+                            else:
+                                warn("[Forest] pond grass skipped: no points landed in ring mask")
+                        else:
+                            warn("[Forest] pond grass skipped: no pond points generated")
 
                 # Glade material (mulch wet)
                 if cfg.glades and cfg.glade_material_mdl_url and cfg.glade_material_sub_id:
@@ -381,14 +568,79 @@ class Forest:
                         cfg.glade_material_mdl_url,
                         cfg.glade_material_sub_id,
                     )
-                    apply_glade_material_subsets(
-                        self.stage,
-                        cfg.terrain_path,
-                        cfg.glades,
-                        mtl,
-                        subset_name="GladeMaterial",
-                        log=warn,
-                    )
+                    if cfg.glade_use_discs:
+                        centers = [g.center_xy_m for g in cfg.glades]
+                        radii = [float(g.radius_m) for g in cfg.glades]
+                        disc_count = _make_circle_discs(
+                            self.stage,
+                            f"{root}/GladeDiscs",
+                            centers,
+                            radii,
+                            A,
+                            B,
+                            C,
+                            height_m=cfg.glade_disc_height_m,
+                            z_offset_m=cfg.disc_z_offset_m,
+                            color=(0.55, 0.45, 0.25),
+                            material=mtl,
+                        )
+                        warn(f"[Forest] glade discs created: {disc_count}")
+                    else:
+                        apply_glade_material_subsets(
+                            self.stage,
+                            cfg.terrain_path,
+                            cfg.glades,
+                            mtl,
+                            subset_name="GladeMaterial",
+                            log=warn,
+                        )
+
+                # Pond water material
+                if cfg.ponds:
+                    mtl = None
+                    if cfg.pond_material_mdl_url and cfg.pond_material_sub_id:
+                        mtl = create_mdl_material(
+                            self.stage,
+                            cfg.pond_material_path,
+                            cfg.pond_material_mdl_url,
+                            cfg.pond_material_sub_id,
+                        )
+                    else:
+                        mtl = create_preview_color_material(
+                            self.stage,
+                            cfg.pond_material_path,
+                            color=cfg.pond_material_color,
+                            roughness=cfg.pond_material_roughness,
+                            opacity=cfg.pond_material_opacity,
+                            ior=cfg.pond_material_ior,
+                        )
+                    if mtl:
+                        if cfg.pond_use_discs:
+                            centers = [p.center_xy_m for p in cfg.ponds]
+                            radii = [float(p.radius_m) for p in cfg.ponds]
+                            disc_count = _make_circle_discs(
+                                self.stage,
+                                f"{root}/PondDiscs",
+                                centers,
+                                radii,
+                                A,
+                                B,
+                                C,
+                                height_m=cfg.pond_disc_height_m,
+                                z_offset_m=cfg.disc_z_offset_m,
+                                color=(0.1, 0.35, 0.6),
+                                material=mtl,
+                            )
+                            warn(f"[Forest] pond discs created: {disc_count}")
+                        else:
+                            apply_glade_material_subsets(
+                                self.stage,
+                                cfg.terrain_path,
+                                cfg.ponds,
+                                mtl,
+                                subset_name="PondWaterMaterial",
+                                log=warn,
+                            )
     
     
     

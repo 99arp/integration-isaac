@@ -8,6 +8,12 @@ class Glade:
     radius_m: float 
 
 
+@dataclass(frozen=True)
+class Pond:
+    center_xy_m: Tuple[float, float]   # stage units (treated as meters)
+    radius_m: float 
+
+
 @dataclass
 class ForestConfig:
     terrain_path: str
@@ -25,6 +31,7 @@ class ForestConfig:
     oversample_factor: float = 1.6
 
     glades: Tuple[Glade, ...] = ()
+    ponds: Tuple[Pond, ...] = ()
     river_path: Optional[str] = None
     river_exclusion_dist_m: float = 10.0
     prototype_root: str = "Prototypes"
@@ -40,6 +47,28 @@ class ForestConfig:
     glade_material_mdl_url: str = "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl"
     glade_material_sub_id: str = "Mulch_Wet"
     glade_material_path: str = "/World/Looks/GladeMulchWet"
+    glade_use_discs: bool = False
+    glade_disc_height_m: float = 0.02
+    disc_z_offset_m: float = 0.01
+    pond_material_mdl_url: str = ""
+    pond_material_sub_id: str = ""
+    pond_material_path: str = "/World/Looks/PondWater"
+    pond_material_color: Tuple[float, float, float] = (0.1, 0.3, 0.6)
+    pond_material_opacity: float = 0.6
+    pond_material_roughness: float = 0.05
+    pond_material_ior: float = 1.33
+    pond_grass_ring_width_m: float = 0.0
+    pond_grass_density_per_m2: float = 0.2
+    pond_grass_ring_count: int = 0
+    pond_use_discs: bool = False
+    pond_disc_height_m: float = 0.02
+    pond_grass_min_spacing_m: float = 0.4
+    pond_grass_random_yaw: bool = True
+    pond_grass_jitter_range: Tuple[float, float] = (0.7, 1.2)
+    pond_grass_max_instances: int = 5000
+    pond_grass_prototype_root: str = "PondGrassPrototypes"
+    pond_grass_instancer_path: str = "PondGrassInstancer"
+    pond_grass_models: List[str] = field(default_factory=list)
     grass_density_per_m2: float = 0.0
     grass_min_spacing_m: float = 0.5
     grass_random_yaw: bool = True
@@ -78,9 +107,18 @@ def forest_config_from_dict(d: dict) -> ForestConfig:
               radius_m=float(g["radius"]))
         for g in d.get("glades", [])
     )
+    ponds = tuple(
+        Pond(center_xy_m=(float(p["center"][0]), float(p["center"][1])),
+             radius_m=float(p["radius"]))
+        for p in d.get("ponds", [])
+    )
 
     jitter = d.get("canopy_jitter_range_m", [0.85, 1.15])
     jitter = (float(jitter[0]), float(jitter[1]))
+
+    pond_color = d.get("pond_material_color", (0.1, 0.3, 0.6))
+    if not pond_color:
+        pond_color = (0.1, 0.3, 0.6)
 
     return ForestConfig(
         terrain_path=d.get("terrain_path", ""),
@@ -95,6 +133,7 @@ def forest_config_from_dict(d: dict) -> ForestConfig:
         river_path=d.get("river_path", None),
         river_exclusion_dist_m=float(d.get("river_exclusion_dist", 10.0)),
         glades=glades,
+        ponds=ponds,
         tree_models=d.get("tree_models", []),
         grass_models=d.get("grass_models", []),
         prototype_root=d.get("prototype_root", "Prototypes"),
@@ -113,6 +152,31 @@ def forest_config_from_dict(d: dict) -> ForestConfig:
         glade_material_mdl_url=d.get("glade_material_mdl_url", "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl"),
         glade_material_sub_id=d.get("glade_material_sub_id", "Mulch_Wet"),
         glade_material_path=d.get("glade_material_path", "/World/Looks/GladeMulchWet"),
+        glade_use_discs=bool(d.get("glade_use_discs", False)),
+        glade_disc_height_m=float(d.get("glade_disc_height_m", 0.02)),
+        disc_z_offset_m=float(d.get("disc_z_offset_m", 0.01)),
+        pond_material_mdl_url=d.get("pond_material_mdl_url", ""),
+        pond_material_sub_id=d.get("pond_material_sub_id", ""),
+        pond_material_path=d.get("pond_material_path", "/World/Looks/PondWater"),
+        pond_material_color=tuple(float(x) for x in pond_color),
+        pond_material_opacity=float(d.get("pond_material_opacity", 0.6)),
+        pond_material_roughness=float(d.get("pond_material_roughness", 0.05)),
+        pond_material_ior=float(d.get("pond_material_ior", 1.33)),
+        pond_grass_ring_width_m=float(d.get("pond_grass_ring_width_m", 0.0)),
+        pond_grass_density_per_m2=float(d.get("pond_grass_density_per_m2", 0.2)),
+        pond_grass_ring_count=int(d.get("pond_grass_ring_count", 0)),
+        pond_use_discs=bool(d.get("pond_use_discs", False)),
+        pond_disc_height_m=float(d.get("pond_disc_height_m", 0.02)),
+        pond_grass_min_spacing_m=float(d.get("pond_grass_min_spacing_m", 0.4)),
+        pond_grass_random_yaw=bool(d.get("pond_grass_random_yaw", True)),
+        pond_grass_jitter_range=(
+            float(d.get("pond_grass_jitter_range_m", [0.7, 1.2])[0]),
+            float(d.get("pond_grass_jitter_range_m", [0.7, 1.2])[1]),
+        ),
+        pond_grass_max_instances=int(d.get("pond_grass_max_instances", 5000)),
+        pond_grass_prototype_root=d.get("pond_grass_prototype_root", "PondGrassPrototypes"),
+        pond_grass_instancer_path=d.get("pond_grass_instancer_path", "PondGrassInstancer"),
+        pond_grass_models=d.get("pond_grass_models", []),
         grass_density_per_m2=float(d.get("grass_density_per_m2", 0.0)),
         grass_min_spacing_m=float(d.get("grass_min_spacing_m", 0.5)),
         grass_random_yaw=bool(d.get("grass_random_yaw", True)),
