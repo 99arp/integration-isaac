@@ -2,6 +2,7 @@ import numpy as np
 from pxr import UsdGeom, Usd, Gf, Sdf
 from typing import Tuple, List
 from .forest_config import Glade
+from ..utils.terminal_logger import warn
 
 def triangulate(counts, indices) -> np.ndarray:
     tris = []
@@ -46,7 +47,7 @@ def asset_mpu(asset_path, fallback=0.01):
             if m > 0.0:
                 return m
     except Exception as e:
-        raise RuntimeError(f"note: couldn't read metersPerUnit from {asset_path}: {e}")
+        warn(f"[Forest] note: couldn't read metersPerUnit from {asset_path}: {e}")
     return float(fallback)  
 
 def asset_height_m(asset_url: str, asset_mpu_val: float) -> float | None:
@@ -83,16 +84,20 @@ def compute_proto_scale(stage_mpu_val: float, asset_url: str,
     return float(units_scale * corr)
 
 
-def define_prototypes(stage: Usd.Stage, root_path: str, assets: Tuple[str, ...]) -> List[str]:
+def define_prototypes(stage: Usd.Stage, root_path: str, assets: Tuple[str, ...],
+                      stage_mpu_val: float | None = None,
+                      scale_multiplier: float = 1.0) -> List[str]:
     stage.DefinePrim(root_path, "Xform")
     proto_paths = []
+    if stage_mpu_val is None:
+        stage_mpu_val = stage_mpu(stage)
     for i, asset in enumerate(assets):
         p = f"{root_path}/Proto_{i}"
         prim = stage.DefinePrim(p, "Xform")
 
         prim.GetPayloads().AddPayload(asset)   # <-- key change
         prim.Load()                            # <-- ensure it loads now
-        s = compute_proto_scale(1, asset, height_range_m=None)
+        s = compute_proto_scale(stage_mpu_val, asset, height_range_m=None) * float(scale_multiplier)
         UsdGeom.XformCommonAPI(prim).SetScale(Gf.Vec3f(s, s, s))
         proto_paths.append(p)
 
@@ -138,6 +143,21 @@ def mask_glades(P: np.ndarray, glades: Tuple[Glade, ...]) -> np.ndarray:
         keep &= (d2 > r2)
     return keep
 
+def mask_glade_rings(P: np.ndarray, glades: Tuple[Glade, ...],
+                     ring_width_m: float, inner_offset_m: float = 0.0) -> np.ndarray:
+    if not glades or ring_width_m <= 0:
+        return np.zeros(len(P), dtype=bool)
+    keep = np.zeros(len(P), dtype=bool)
+    xy = P[:, :2].astype(np.float64)
+    for g in glades:
+        r_in = max(0.0, float(g.radius_m) + float(inner_offset_m))
+        r_out = r_in + float(ring_width_m)
+        r_in2 = r_in ** 2
+        r_out2 = r_out ** 2
+        d2 = (xy[:, 0] - g.center_xy_m[0]) ** 2 + (xy[:, 1] - g.center_xy_m[1]) ** 2
+        keep |= (d2 >= r_in2) & (d2 <= r_out2)
+    return keep
+
 def mask_min_spacing_cell(P: np.ndarray, cell_size: float) -> np.ndarray:
     """Cheap 'one per cell' spacing. Not true Poisson disk, but fast and decent."""
     if cell_size <= 0:
@@ -178,4 +198,3 @@ class TerrainSampler:
         C = self.C[tri_idx]
         P = (A * u[:, None]) + (B * v[:, None]) + (C * w[:, None])
         return P.astype(np.float32, copy=False)
-

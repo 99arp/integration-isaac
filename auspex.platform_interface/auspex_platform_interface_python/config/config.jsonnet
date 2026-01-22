@@ -122,10 +122,10 @@ local forest () = {
   tile_target_count: 100,
   oversample_factor: 1.6,
 
-  canopy_density_per_m2: 0.02,
+  canopy_density_per_m2: 0.05,
   canopy_min_spacing_m: 4.0,
   canopy_random_yaw: false,
-  canopy_jitter_range_m: [0.85, 1.15],
+  canopy_jitter_range_m: [0.3, 1.15],
   canopy_height_range_m: [10, 30],
 
   area_size: [20, 20],
@@ -137,23 +137,74 @@ local forest () = {
 
 
   glades: [
-    { center: [5, 5], radius: 3 },
-    { center: [15, 15], radius: 2 },
+    { center: [5, 5], radius: 4 },
+    { center: [15, 15], radius: 4 },
   ],
+
+  glade_grass_ring_width_m: 1.5,
+  glade_grass_density_per_m2: 0.4,
+  glade_grass_min_spacing_m: 0.4,
+  glade_grass_random_yaw: true,
+  glade_grass_jitter_range_m: [0.7, 1.2],
+  glade_grass_max_instances: 5000,
+  glade_grass_prototype_root: "GladeGrassPrototypes",
+  glade_grass_instancer_path: "GladeGrassInstancer",
+  glade_material_mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+  glade_material_sub_id: "Mulch_Wet",
+  glade_material_path: "/World/Looks/GladeMulchWet",
+
+  grass_density_per_m2: 0.1,
+  grass_min_spacing_m: 0.5,
+  grass_random_yaw: true,
+  grass_jitter_range_m: [0.7, 1.2],
+  grass_max_instances: 12000,
+  grass_prototype_root: "GrassPrototypes",
+  grass_instancer_path: "GrassInstancer",
 
   tree_models: [
     // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Eastern_Hemlock.usd",
-    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Honey_Locust.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Red_Maple.usd",
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Largetooth_Aspen.usd",
     // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Red_Ash.usd",
   ],
+  grass_models: [
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Fountain_Grass_Short.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Pampas_Grass.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Switchgrass.usd"
+  ],
+  shrubs_density_per_m2: 0.02,
+  shrubs_min_spacing_m: 1.5,
+  shrubs_random_yaw: true,
+  shrubs_jitter_range_m: [0.8, 1.3],
+  shrubs_max_instances: 4000,
+  shrubs_prototype_root: "ShrubPrototypes",
+  shrubs_instancer_path: "ShrubInstancer",
+  debris_models: [
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Debris/fallcluster2.usd"
+
+  ],
+  debris_cluster_density_per_m2: 0.0006,
+  debris_cluster_radius_m: 2.0,
+  debris_cluster_size_range: [3, 8],
+  debris_min_spacing_m: 0.25,
+  debris_random_yaw: true,
+  debris_jitter_range_m: [0.8, 1.2],
+  debris_max_clusters: 500,
+  debris_max_instances: 3000,
+  debris_prototype_root: "DebrisPrototypes",
+  debris_instancer_path: "DebrisInstancer",
+  debris_scale_multiplier: 1.0,
+  shrubs_model: [
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Meadowlark.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Privet.usd"
+  ]
 };
 local terrain_config = {
   lat: 37.7749,
-  lon: -122.4194,
+  lon: 122.4194,
   pixel_size_m: 1.0,
-  aoi_length_m: 500,
-  aoi_width_m: 500,
+  aoi_length_m: 1000,
+  aoi_width_m: 1000,
   river_width_m: 10.0,
   carve_depth_m: 5.0,
   bank_softness_m: 10.0,

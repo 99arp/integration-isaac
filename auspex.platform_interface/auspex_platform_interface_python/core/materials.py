@@ -355,6 +355,90 @@ def apply_patchy_material_mix(stage,
             )
 
             UsdShade.MaterialBindingAPI(subset.GetPrim()).Bind(mat)
+
+
+def apply_glade_material_subsets(
+    stage: Usd.Stage,
+    terrain_path: str,
+    glades,
+    material: UsdShade.Material,
+    *,
+    subset_name: str = "GladeMaterial",
+    log: Optional[LogFn] = None,
+) -> int:
+    if not stage:
+        raise RuntimeError("No USD stage open")
+    if not material:
+        raise RuntimeError("Invalid material")
+    if not glades:
+        return 0
+
+    total_faces = 0
+    cache = UsdGeom.XformCache(Usd.TimeCode.Default())
+
+    for mesh_prim in _get_mesh_prims_under(stage, terrain_path):
+        mesh = UsdGeom.Mesh(mesh_prim)
+        points = np.asarray(mesh.GetPointsAttr().Get(), dtype=np.float64)
+        fcounts = np.asarray(mesh.GetFaceVertexCountsAttr().Get(), dtype=np.int32)
+        findices = np.asarray(mesh.GetFaceVertexIndicesAttr().Get(), dtype=np.int32)
+
+        if len(fcounts) == 0 or len(points) == 0:
+            continue
+
+        M = cache.GetLocalToWorldTransform(mesh_prim)
+        points_w = np.empty_like(points)
+        for i, p in enumerate(points):
+            w = M.Transform(Gf.Vec3d(float(p[0]), float(p[1]), float(p[2])))
+            points_w[i] = (w[0], w[1], w[2])
+
+        # Face centroids in world space
+        n_faces = len(fcounts)
+        centroids = np.zeros((n_faces, 3), dtype=np.float64)
+        cursor = 0
+        for f, c in enumerate(fcounts):
+            vids = findices[cursor:cursor + c]
+            cursor += c
+            centroids[f] = points_w[vids].mean(axis=0)
+
+        # Mask faces inside any glade
+        mask = np.zeros(n_faces, dtype=bool)
+        cx = centroids[:, 0]
+        cy = centroids[:, 1]
+        for g in glades:
+            gx, gy = g.center_xy_m
+            r2 = float(g.radius_m) ** 2
+            d2 = (cx - gx) ** 2 + (cy - gy) ** 2
+            mask |= (d2 <= r2)
+
+        face_ids = np.nonzero(mask)[0].astype(np.int32)
+        subset_path = mesh_prim.GetPath().AppendChild(subset_name)
+        subset = UsdGeom.Subset.Get(stage, subset_path)
+
+        if face_ids.size == 0:
+            if subset and subset.GetPrim().IsValid():
+                stage.RemovePrim(subset_path)
+            continue
+
+        total_faces += int(face_ids.size)
+
+        if not subset or not subset.GetPrim().IsValid():
+            subset = UsdGeom.Subset.CreateGeomSubset(
+                mesh,
+                subsetName=subset_name,
+                elementType=UsdGeom.Tokens.face,
+                indices=Vt.IntArray(face_ids.tolist()),
+                familyName="materialBind",
+            )
+        else:
+            subset.GetElementTypeAttr().Set(UsdGeom.Tokens.face)
+            subset.GetFamilyNameAttr().Set("materialBind")
+            subset.GetIndicesAttr().Set(Vt.IntArray(face_ids.tolist()))
+
+        UsdShade.MaterialBindingAPI(subset.GetPrim()).Bind(material)
+
+    if log:
+        log(f"[Material] glade subset faces bound: {total_faces}")
+    return total_faces
     
 def create_and_bind_preview_surface_material(
     stage: Usd.Stage,
@@ -394,5 +478,4 @@ def create_and_bind_preview_surface_material(
     )
 
     return material
-
 

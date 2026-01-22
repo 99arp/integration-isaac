@@ -1,5 +1,5 @@
 import _jsonnet
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 import json
 @dataclass(frozen=True)
@@ -13,6 +13,7 @@ class ForestConfig:
     terrain_path: str
     root_path: str
     tree_models: List[str]
+    grass_models: List[str] = field(default_factory=list)
     # density per m^2
     canopy_density_per_m2: float = 0.02
     canopy_min_spacing_m: float = 4.0
@@ -28,6 +29,44 @@ class ForestConfig:
     river_exclusion_dist_m: float = 10.0
     prototype_root: str = "Prototypes"
     instancer_path: str = "Instancer"
+    glade_grass_ring_width_m: float = 0.0
+    glade_grass_density_per_m2: float = 0.2
+    glade_grass_min_spacing_m: float = 0.4
+    glade_grass_random_yaw: bool = True
+    glade_grass_jitter_range: Tuple[float, float] = (0.7, 1.2)
+    glade_grass_max_instances: int = 5000
+    glade_grass_prototype_root: str = "GladeGrassPrototypes"
+    glade_grass_instancer_path: str = "GladeGrassInstancer"
+    glade_material_mdl_url: str = "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl"
+    glade_material_sub_id: str = "Mulch_Wet"
+    glade_material_path: str = "/World/Looks/GladeMulchWet"
+    grass_density_per_m2: float = 0.0
+    grass_min_spacing_m: float = 0.5
+    grass_random_yaw: bool = True
+    grass_jitter_range: Tuple[float, float] = (0.7, 1.2)
+    grass_max_instances: int = 12000
+    grass_prototype_root: str = "GrassPrototypes"
+    grass_instancer_path: str = "GrassInstancer"
+    shrubs_models: List[str] = field(default_factory=list)
+    shrubs_density_per_m2: float = 0.0
+    shrubs_min_spacing_m: float = 1.5
+    shrubs_random_yaw: bool = True
+    shrubs_jitter_range: Tuple[float, float] = (0.8, 1.3)
+    shrubs_max_instances: int = 4000
+    shrubs_prototype_root: str = "ShrubPrototypes"
+    shrubs_instancer_path: str = "ShrubInstancer"
+    debris_models: List[str] = field(default_factory=list)
+    debris_cluster_density_per_m2: float = 0.0006
+    debris_cluster_radius_m: float = 2.0
+    debris_cluster_size_range: Tuple[int, int] = (3, 8)
+    debris_min_spacing_m: float = 0.25
+    debris_random_yaw: bool = True
+    debris_jitter_range: Tuple[float, float] = (0.8, 1.2)
+    debris_max_clusters: int = 500
+    debris_max_instances: int = 3000
+    debris_prototype_root: str = "DebrisPrototypes"
+    debris_instancer_path: str = "DebrisInstancer"
+    debris_scale_multiplier: float = 1.0
 
 
 def forest_config_from_dict(d: dict) -> ForestConfig:
@@ -57,8 +96,62 @@ def forest_config_from_dict(d: dict) -> ForestConfig:
         river_exclusion_dist_m=float(d.get("river_exclusion_dist", 10.0)),
         glades=glades,
         tree_models=d.get("tree_models", []),
+        grass_models=d.get("grass_models", []),
         prototype_root=d.get("prototype_root", "Prototypes"),
-        instancer_path=d.get("instancer_path", "Instancer")
+        instancer_path=d.get("instancer_path", "Instancer"),
+        glade_grass_ring_width_m=float(d.get("glade_grass_ring_width_m", 0.0)),
+        glade_grass_density_per_m2=float(d.get("glade_grass_density_per_m2", 0.2)),
+        glade_grass_min_spacing_m=float(d.get("glade_grass_min_spacing_m", 0.4)),
+        glade_grass_random_yaw=bool(d.get("glade_grass_random_yaw", True)),
+        glade_grass_jitter_range=(
+            float(d.get("glade_grass_jitter_range_m", [0.7, 1.2])[0]),
+            float(d.get("glade_grass_jitter_range_m", [0.7, 1.2])[1]),
+        ),
+        glade_grass_max_instances=int(d.get("glade_grass_max_instances", 5000)),
+        glade_grass_prototype_root=d.get("glade_grass_prototype_root", "GladeGrassPrototypes"),
+        glade_grass_instancer_path=d.get("glade_grass_instancer_path", "GladeGrassInstancer"),
+        glade_material_mdl_url=d.get("glade_material_mdl_url", "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl"),
+        glade_material_sub_id=d.get("glade_material_sub_id", "Mulch_Wet"),
+        glade_material_path=d.get("glade_material_path", "/World/Looks/GladeMulchWet"),
+        grass_density_per_m2=float(d.get("grass_density_per_m2", 0.0)),
+        grass_min_spacing_m=float(d.get("grass_min_spacing_m", 0.5)),
+        grass_random_yaw=bool(d.get("grass_random_yaw", True)),
+        grass_jitter_range=(
+            float(d.get("grass_jitter_range_m", [0.7, 1.2])[0]),
+            float(d.get("grass_jitter_range_m", [0.7, 1.2])[1]),
+        ),
+        grass_max_instances=int(d.get("grass_max_instances", 12000)),
+        grass_prototype_root=d.get("grass_prototype_root", "GrassPrototypes"),
+        grass_instancer_path=d.get("grass_instancer_path", "GrassInstancer"),
+        shrubs_models=d.get("shrubs_models", d.get("shrubs_model", [])),
+        shrubs_density_per_m2=float(d.get("shrubs_density_per_m2", 0.0)),
+        shrubs_min_spacing_m=float(d.get("shrubs_min_spacing_m", 1.5)),
+        shrubs_random_yaw=bool(d.get("shrubs_random_yaw", True)),
+        shrubs_jitter_range=(
+            float(d.get("shrubs_jitter_range_m", [0.8, 1.3])[0]),
+            float(d.get("shrubs_jitter_range_m", [0.8, 1.3])[1]),
+        ),
+        shrubs_max_instances=int(d.get("shrubs_max_instances", 4000)),
+        shrubs_prototype_root=d.get("shrubs_prototype_root", "ShrubPrototypes"),
+        shrubs_instancer_path=d.get("shrubs_instancer_path", "ShrubInstancer"),
+        debris_models=d.get("debris_models", []),
+        debris_cluster_density_per_m2=float(d.get("debris_cluster_density_per_m2", 0.0006)),
+        debris_cluster_radius_m=float(d.get("debris_cluster_radius_m", 2.0)),
+        debris_cluster_size_range=(
+            int(d.get("debris_cluster_size_range", [3, 8])[0]),
+            int(d.get("debris_cluster_size_range", [3, 8])[1]),
+        ),
+        debris_min_spacing_m=float(d.get("debris_min_spacing_m", 0.25)),
+        debris_random_yaw=bool(d.get("debris_random_yaw", True)),
+        debris_jitter_range=(
+            float(d.get("debris_jitter_range_m", [0.8, 1.2])[0]),
+            float(d.get("debris_jitter_range_m", [0.8, 1.2])[1]),
+        ),
+        debris_max_clusters=int(d.get("debris_max_clusters", 500)),
+        debris_max_instances=int(d.get("debris_max_instances", 3000)),
+        debris_prototype_root=d.get("debris_prototype_root", "DebrisPrototypes"),
+        debris_instancer_path=d.get("debris_instancer_path", "DebrisInstancer"),
+        debris_scale_multiplier=float(d.get("debris_scale_multiplier", 1.0)),
     )
     
 
