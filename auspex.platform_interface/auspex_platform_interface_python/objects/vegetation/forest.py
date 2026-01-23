@@ -5,9 +5,8 @@ import omni.usd
 from pxr import Usd
 
 from ...core.materials import create_mdl_material, create_preview_color_material
-from ..forest_config import ForestConfig
-from ..forest_utils import (
-    TerrainSampler,
+from .forest_config import ForestConfig
+from .forest_utils import (
     define_prototypes,
     mask_glade_rings,
     mask_glades,
@@ -18,6 +17,7 @@ from ...utils.terminal_logger import warn
 from .instancing import find_broken_pointinstancers, write_point_instancer
 from .patches import make_circle_discs, make_projected_circle_patches
 from .sampling import balanced_proto_indices, mask_near_centers, sample_ring_points
+from .terrain_sampler import TerrainSampler
 
 
 def _cap_points(P: np.ndarray, target: int) -> np.ndarray:

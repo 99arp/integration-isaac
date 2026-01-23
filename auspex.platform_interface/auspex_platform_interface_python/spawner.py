@@ -10,7 +10,7 @@ from .spawners.context import SpawnContext
 from .utils.log_viewer import LogViewer
 from .objects.vegetation import Forest
 from .core.default_scene_manager import DefaultSceneManager
-from .objects.forest_config import forest_config_from_dict
+from .objects.vegetation.forest_config import forest_config_from_dict
 from .utils.physics import setup_physics
 from .utils.position_helper import ensure_terrain_collider
 

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..forest_utils import TerrainSampler, mask_glade_rings, mask_glades
+from .forest_utils import mask_glade_rings, mask_glades
+from .terrain_sampler import TerrainSampler
 
 
 def balanced_proto_indices(count: int, num_protos: int) -> np.ndarray:
