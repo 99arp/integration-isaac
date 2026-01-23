@@ -3,7 +3,7 @@ import sys
 import traceback
 import omni.log
 
-CHANNEL = "omni.my.ext"
+CHANNEL = "[AUSPEX]"
 
 # ANSI styling (you already use these)
 RESET   = "\x1b[0m"

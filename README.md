@@ -55,3 +55,7 @@ Isaac Sim extension bundle for the AUSPEX Platform Interface. It spawns PX4 mult
 
 1. gps_dev contains dev for gps scene
 2. dev contains ground plane. 
+
+
+# TODOS
+1. A follow me camera for a drone. 
