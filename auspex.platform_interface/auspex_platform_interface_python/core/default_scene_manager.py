@@ -109,6 +109,7 @@ class DefaultSceneManager:
         self._material_path = config.get("material_path", "/World/Looks/TerrainMaterial")
         t = asyncio.ensure_future(self._setup_sky_and_light())
         t.add_done_callback(lambda tt: warn(f"[SkyTask] exception: {tt.exception()}") if tt.exception() else None)
+        self.create_or_update_dome_light(self._stage)
 
         warn("Generating terrain...")
         generate_terrain(config)
@@ -145,7 +146,9 @@ class DefaultSceneManager:
                 
         )
         self._setup_physics(hz= 60.0)
+        self._add_distant_light_to_stage()
         return self._loaded_objects
+
     def load_ground_plane(self):
         """Load and configure the ground plane."""
         try:
@@ -161,39 +164,91 @@ class DefaultSceneManager:
             
 
     
-    def _add_light_to_stage(self):
-        """Add default lights to the stage (dome)."""
+
+    def _add_distant_light_to_stage(self):
+        """Create a DistantLight with the same parameters as the screenshot."""
         try:
-            # Get lighting configuration
-            intensity = 100000
-            radius = 2
-            position = [6.5, 0, 12]
-            dome_intensity = 500.0
-            dome_texture = None
-            dome_color = [1.0, 1.0, 1.0]
-            
-            if self._config_loader:
-                lighting_config = self._config_loader.get('default_scene.lighting', {})
-                intensity = lighting_config.get('intensity', intensity)
-                radius = lighting_config.get('radius', radius)
-                position = lighting_config.get('position', position)
-                dome_intensity = lighting_config.get('dome_intensity', dome_intensity)
-                dome_texture = lighting_config.get('dome_texture', dome_texture)
-                dome_color = lighting_config.get('dome_color', dome_color)
-            
+            # Defaults from your UI screenshot
+            light_path = "/World/DistantLight"
 
+            translate = (0.0, 0.0, 0.0)
+            rotate_xyz_deg = (0.0, 45.0, 90.0)  # X, Y, Z
+            scale = (1.0, 1.0, 1.0)
 
-            # Create dome light
-            dome_light = UsdLux.DomeLight.Define(get_current_stage(), Sdf.Path("/World/DomeLight"))
-            dome_light.CreateIntensityAttr(dome_intensity)
-            dome_light.CreateColorAttr(tuple(dome_color))
-            if dome_texture:
-                dome_light.CreateTextureFileAttr(dome_texture)
-            info("Dome light created with intensity {0}".format(dome_intensity))
-            
+            color = (1.0, 1.0, 1.0)
+            enable_color_temperature = False
+            color_temperature = 7250.0
+
+            intensity = 1.0
+            exposure = 0.0
+            normalize = False
+
+            angle = 2.5
+            diffuse = 1.0
+            specular = 1.0
+
+            visible_in_primary_ray = True
+            disable_fog_interaction = False
+
+            # Optional: override from config if you want
+            if getattr(self, "_config_loader", None):
+                lighting_cfg = self._config_loader.get("default_scene.distant_light", {})
+                translate = tuple(lighting_cfg.get("translate", translate))
+                rotate_xyz_deg = tuple(lighting_cfg.get("rotate_xyz_deg", rotate_xyz_deg))
+                scale = tuple(lighting_cfg.get("scale", scale))
+
+                color = tuple(lighting_cfg.get("color", color))
+                enable_color_temperature = bool(lighting_cfg.get("enable_color_temperature", enable_color_temperature))
+                color_temperature = float(lighting_cfg.get("color_temperature", color_temperature))
+
+                intensity = float(lighting_cfg.get("intensity", intensity))
+                exposure = float(lighting_cfg.get("exposure", exposure))
+                normalize = bool(lighting_cfg.get("normalize", normalize))
+
+                angle = float(lighting_cfg.get("angle", angle))
+                diffuse = float(lighting_cfg.get("diffuse", diffuse))
+                specular = float(lighting_cfg.get("specular", specular))
+
+                visible_in_primary_ray = bool(lighting_cfg.get("visible_in_primary_ray", visible_in_primary_ray))
+                disable_fog_interaction = bool(lighting_cfg.get("disable_fog_interaction", disable_fog_interaction))
+
+            stage = get_current_stage()
+
+            # Create the DistantLight
+            distant = UsdLux.DistantLight.Define(stage, Sdf.Path(light_path))
+            prim = distant.GetPrim()
+
+            # Transform (note: position doesn't really matter for distant lights; rotation does)
+            xform = UsdGeom.XformCommonAPI(prim)
+            xform.SetTranslate(Gf.Vec3d(*translate))
+            xform.SetRotate(Gf.Vec3f(*rotate_xyz_deg), UsdGeom.XformCommonAPI.RotationOrderXYZ)
+            xform.SetScale(Gf.Vec3f(*scale))
+
+            # Light params
+            distant.CreateColorAttr(Gf.Vec3f(*color))
+            distant.CreateEnableColorTemperatureAttr(enable_color_temperature)
+            distant.CreateColorTemperatureAttr(color_temperature)
+
+            distant.CreateIntensityAttr(intensity)
+            distant.CreateExposureAttr(exposure)
+            distant.CreateNormalizeAttr(normalize)
+
+            distant.CreateAngleAttr(angle)
+            distant.CreateDiffuseAttr(diffuse)
+            distant.CreateSpecularAttr(specular)
+
+            # These two are renderer/Omniverse-specific “inputs:*” on the prim.
+            # If your Isaac Sim build uses slightly different tokens, check the prim’s Raw USD Properties.
+            prim.CreateAttribute("inputs:visibleInPrimaryRay", Sdf.ValueTypeNames.Bool).Set(visible_in_primary_ray)
+            prim.CreateAttribute("inputs:disableFogInteraction", Sdf.ValueTypeNames.Bool).Set(disable_fog_interaction)
+
+            carb.log_info(
+                f"DistantLight created at {light_path} | rot={rotate_xyz_deg} intensity={intensity} exposure={exposure} angle={angle}"
+            )
+
         except Exception as e:
-            warn(f"Failed to create lighting: {e}")
-    
+            carb.log_warn(f"Failed to create distant light: {e}")
+
     def _setup_physics(self, hz: float = 30.0, scene_path: str = "/World/PhysicsScene"):
         """
         Global physics rate. This changes how often physics steps, so *all* physics callbacks run less often.
@@ -500,18 +555,36 @@ class DefaultSceneManager:
         ok = await self.setup_dynamic_sky(
             sky_url="http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Skies/Dynamic/CloudySky.usd",
             cloud_coverage=0.5,
-            haze=0.8,
-            cumulus_enabled=False,
+            haze=0.15,
+            cumulus_enabled=True,
             current_date="2025-01-20",
-            current_time_h=12.0,
+            current_time_h=16.5,
             latitude=37.7749,
             longitude=-122.4194,
             north_orientation_deg=0.0,
-            disable_env_sun_light=True,
+            disable_env_sun_light=False,
             stop_sunstudy=True,
         )
         if ok:
             warn("Dynamic sky and lighting setup complete.")
-            self.tame_environment_lights(self._stage, dome_intensity=1, dome_exposure=-1.0)
+            # self.tame_environment_lights(self._stage, dome_intensity=1, dome_exposure=-1.0)
         else:
             warn("Failed to setup dynamic sky and lighting.")
+    
+    def create_or_update_dome_light(self,
+        stage,
+        path="/World/Lights/Dome",
+        intensity=3000.0,
+        exposure=0.0,
+        color=(1.0, 1.0, 1.0),
+        texture_file=None,  # optional HDRI; usually leave None if you already have dynamic sky background
+    ):
+        stage.DefinePrim("/World/Lights", "Xform")
+        dome = UsdLux.DomeLight.Define(stage, Sdf.Path(path))
+        dome.CreateIntensityAttr(float(intensity))
+        dome.CreateExposureAttr(float(exposure))
+        dome.CreateColorAttr(Gf.Vec3f(*map(float, color)))
+        if texture_file:
+            dome.CreateTextureFileAttr(texture_file)
+        UsdGeom.Imageable(dome.GetPrim()).MakeVisible()
+        return dome
