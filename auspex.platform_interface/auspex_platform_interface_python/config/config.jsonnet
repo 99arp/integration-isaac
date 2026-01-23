@@ -244,6 +244,48 @@ local terrain_config = {
 
   camera_defaults: camera_defaults,
 
+  "default_scene.sky": {
+    enabled: true,
+    sky_url: "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Skies/Dynamic/CloudySky.usd",
+    cloud_coverage: 0.5,
+    haze: 0.15,
+    cumulus_enabled: true,
+    current_date: "2025-01-20",
+    current_time_h: 16.5,
+    latitude: 37.7749,
+    longitude: -122.4194,
+    north_orientation_deg: 0.0,
+    disable_env_sun_light: false,
+    stop_sunstudy: true,
+  },
+
+  "default_scene.distant_light": {
+    path: "/Environment/Lights/DistantLight",
+    translate: [0.0, 0.0, 0.0],
+    rotate_xyz_deg: [0.0, 45.0, 90.0],
+    scale: [1.0, 1.0, 1.0],
+    color: [1.0, 1.0, 1.0],
+    enable_color_temperature: false,
+    color_temperature: 7250.0,
+    intensity: 1.0,
+    exposure: 0.0,
+    normalize: false,
+    angle: 2.5,
+    diffuse: 1.0,
+    specular: 1.0,
+    visible_in_primary_ray: true,
+    disable_fog_interaction: false,
+  },
+
+  "default_scene.dome_light": {
+    enabled: false,
+    path: "/World/Lights/Dome",
+    intensity: 3000.0,
+    exposure: 0.0,
+    color: [1.0, 1.0, 1.0],
+    texture_file: null,
+  },
+
   objects: {
     drones: [drone(i) for i in std.range(1, num_drones)],
     people: [people(i) for i in std.range(1, num_people)],

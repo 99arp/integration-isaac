@@ -53,7 +53,6 @@ class LayeredGroundBlender:
         masks_dir: str | None = None,
         name_prefix: str = "terrain",
         write_displacement_volume: bool = True,
-        # NEW (optional, safe defaults):
         mask_macro_scale: float = 0.15,     # smaller -> bigger blobs (less repeats). try 0.05..0.3
         layer_scales=None,                  # e.g. [6.0, 8.0, 4.0] (best-effort, depends on MDL inputs)
     ) -> UsdShade.Material:
@@ -481,33 +480,3 @@ class LayeredGroundBlender:
         return mtl
 
 
-# # ----------------------------
-# # Run
-# # ----------------------------
-
-# ctx = omni.usd.get_context()
-# stage = ctx.get_stage()
-
-# mulch_mdl  = "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl"
-# leaves_mdl = "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Leaves.mdl"
-
-# blender = LayeredGroundBlender(stage)
-# blender.bind(
-#     terrain_prim_path="/World/Map/Terrain",
-#     material_path="/World/Looks/TerrainBlend",
-#     layers=[
-#         (mulch_mdl, "Mulch_Dry"),
-#         (mulch_mdl, "Mulch_Wet"),
-#         (leaves_mdl, "Ground_Leaves"),
-#     ],
-#     uv_primvar="st",
-#     mask_res=1024,
-#     base_freq=6,
-#     octaves=5,
-#     softness=0.08,
-#     coverages=[0.28, 0.12],
-#     seed=42,
-#     # optional knobs:
-#     mask_macro_scale=0.12,      # try 0.05..0.25
-#     layer_scales=[6.0, 9.0, 4.5] # best-effort; depends on MDL inputs
-# )

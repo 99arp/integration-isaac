@@ -247,7 +247,6 @@ def bind_mdl_material(prim, material):
     UsdShade.MaterialBindingAPI(prim).Bind(material)
 
 
-
 def _get_mesh_prims_under(stage, root_path: str):
     root = stage.GetPrimAtPath(root_path)
     if not root.IsValid():
@@ -258,7 +257,6 @@ def _get_mesh_prims_under(stage, root_path: str):
         if prim.IsA(UsdGeom.Mesh):
             meshes.append(prim)
 
-    # If the root itself is a Mesh, PrimRange includes it, but keep this safe anyway
     if root.IsA(UsdGeom.Mesh) and root not in meshes:
         meshes.append(root)
 
@@ -269,18 +267,19 @@ def _get_mesh_prims_under(stage, root_path: str):
 
 
 def _clear_existing_material_subsets(stage, mesh_prim):
-    # remove old GeomSubsets so re-running doesn't stack junk
     for child in list(mesh_prim.GetChildren()):
         if child.GetTypeName() == "GeomSubset":
             stage.RemovePrim(child.GetPath())
 
 
-def apply_patchy_material_mix(stage,
-                             terrain_path: str,
-                             materials: list,      # list[UsdShade.Material]
-                             probs=None,           # e.g. [0.6, 0.25, 0.15]
-                             seed: int = 123,
-                             patch_size: float = 2.0):
+def apply_patchy_material_mix(
+    stage,
+    terrain_path: str,
+    materials: list,      # list[UsdShade.Material]
+    probs=None,           # e.g. [0.6, 0.25, 0.15]
+    seed: int = 123,
+    patch_size: float = 2.0,
+):
     """
     Hard-patch mixing across terrain using face subsets.
     patch_size is in stage units (meters if your stage units are meters).
@@ -296,7 +295,7 @@ def apply_patchy_material_mix(stage,
         probs = probs / probs.sum()
 
     up = UsdGeom.GetStageUpAxis(stage)
-    use_xy = (up == UsdGeom.Tokens.z)  # Z-up => ground plane is X,Y. Y-up => ground plane is X,Z.
+    use_xy = (up == UsdGeom.Tokens.z)
 
     rng = np.random.default_rng(seed)
 
@@ -312,7 +311,6 @@ def apply_patchy_material_mix(stage,
 
         _clear_existing_material_subsets(stage, mesh_prim)
 
-        # Compute face centroids
         n_faces = len(fcounts)
         centroids = np.zeros((n_faces, 3), dtype=np.float64)
         cursor = 0
@@ -321,16 +319,15 @@ def apply_patchy_material_mix(stage,
             cursor += c
             centroids[f] = points[vids].mean(axis=0)
 
-        # Pick grid cell on ground plane
         if patch_size <= 0:
             mat_id = rng.choice(len(materials), size=n_faces, p=probs).astype(np.int32)
         else:
             if use_xy:
-                a = np.floor(centroids[:, 0] / patch_size).astype(np.int64)  # X
-                b = np.floor(centroids[:, 1] / patch_size).astype(np.int64)  # Y
+                a = np.floor(centroids[:, 0] / patch_size).astype(np.int64)
+                b = np.floor(centroids[:, 1] / patch_size).astype(np.int64)
             else:
-                a = np.floor(centroids[:, 0] / patch_size).astype(np.int64)  # X
-                b = np.floor(centroids[:, 2] / patch_size).astype(np.int64)  # Z
+                a = np.floor(centroids[:, 0] / patch_size).astype(np.int64)
+                b = np.floor(centroids[:, 2] / patch_size).astype(np.int64)
 
             cell_hash = a * 73856093 ^ b * 19349663
             uniq = np.unique(cell_hash)
@@ -338,7 +335,6 @@ def apply_patchy_material_mix(stage,
             cell_choice = {h: int(rng.choice(len(materials), p=probs)) for h in uniq}
             mat_id = np.array([cell_choice[h] for h in cell_hash], dtype=np.int32)
 
-        # Partition for material binding
         UsdGeom.Subset.SetFamilyType(mesh, "materialBind", UsdGeom.Tokens.partition)
 
         for i, mat in enumerate(materials):
@@ -391,7 +387,6 @@ def apply_glade_material_subsets(
             w = M.Transform(Gf.Vec3d(float(p[0]), float(p[1]), float(p[2])))
             points_w[i] = (w[0], w[1], w[2])
 
-        # Face centroids in world space
         n_faces = len(fcounts)
         centroids = np.zeros((n_faces, 3), dtype=np.float64)
         cursor = 0
@@ -400,7 +395,6 @@ def apply_glade_material_subsets(
             cursor += c
             centroids[f] = points_w[vids].mean(axis=0)
 
-        # Mask faces inside any glade
         mask = np.zeros(n_faces, dtype=bool)
         cx = centroids[:, 0]
         cy = centroids[:, 1]
@@ -439,7 +433,8 @@ def apply_glade_material_subsets(
     if log:
         log(f"[Material] glade subset faces bound: {total_faces}")
     return total_faces
-    
+
+
 def create_and_bind_preview_surface_material(
     stage: Usd.Stage,
     mesh_prim: Usd.Prim,
@@ -450,11 +445,7 @@ def create_and_bind_preview_surface_material(
     edit_in_session_layer: bool = True,
     log: Optional[LogFn] = None,
 ) -> UsdShade.Material:
-    """Create a UsdPreviewSurface-based material and bind it to a mesh.
-
-    This works in Storm and is useful as a "known-good" fallback even when MDL/RTX
-    isn't active.
-    """
+    """Create a UsdPreviewSurface-based material and bind it to a mesh."""
 
     if not stage:
         raise RuntimeError("No USD stage open")
@@ -522,10 +513,7 @@ def create_preview_color_material(
         surf.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(float(metallic))
         surf.CreateInput("opacity", Sdf.ValueTypeNames.Float).Set(float(opacity))
         surf.CreateInput("ior", Sdf.ValueTypeNames.Float).Set(float(ior))
-        surf.CreateInput("specularColor", Sdf.ValueTypeNames.Color3f).Set(
-            Gf.Vec3f(float(specular), float(specular), float(specular))
-        )
+        surf.CreateInput("specular", Sdf.ValueTypeNames.Float).Set(float(specular))
 
-        material.CreateSurfaceOutput().ConnectToSource(surf, "surface")
-
-    return material
+        material.CreateSurfaceOutput().ConnectToSource(Sdf.Path(surf_path + ".outputs:surface"))
+        return material
