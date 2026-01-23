@@ -7,6 +7,7 @@ import numpy as np
 
 from .forest_utils import triangulate, world_points, mask_glades, mask_glade_rings, mask_min_spacing_cell, mesh_tris_world, define_prototypes, TerrainSampler 
 from ..core.materials import create_mdl_material, apply_glade_material_subsets, create_preview_color_material
+from ..utils.position_helper import world_aabb, snap_to_ground
 from pxr import Sdf, UsdGeom, Usd, Vt, Gf, UsdShade
 from typing import List, Tuple
 
@@ -36,6 +37,75 @@ def _mask_near_centers(P: np.ndarray, centers: np.ndarray, radius_m: float) -> n
         if mask.all():
             break
     return mask
+
+
+def _sample_ring_points(
+    sampler: TerrainSampler,
+    centroids_xy: np.ndarray,
+    A: np.ndarray,
+    B: np.ndarray,
+    C: np.ndarray,
+    areas: np.ndarray,
+    ring,
+    ring_width_m: float,
+    target: int,
+    *,
+    exclude_glades=None,
+    exclude_ponds=None,
+    min_spacing_m: float = 0.0,
+    candidate_scale: float = 4.0,
+    candidate_pad: int = 50,
+    cap: int = 20000,
+    attempts: int = 3,
+    even_angle: bool = False,
+):
+    if target <= 0:
+        return None
+
+    cx, cy = float(ring.center_xy_m[0]), float(ring.center_xy_m[1])
+    r = float(ring.radius_m)
+    w = float(ring_width_m)
+    margin = max(w, float(min_spacing_m), 1.0)
+    r_sel = float(r + w + margin)
+
+    d2 = (centroids_xy[:, 0] - cx) ** 2 + (centroids_xy[:, 1] - cy) ** 2
+    tri_mask = d2 <= (r_sel * r_sel)
+    if np.count_nonzero(tri_mask) >= 10:
+        local_sampler = TerrainSampler(A[tri_mask], B[tri_mask], C[tri_mask], areas[tri_mask])
+    else:
+        local_sampler = sampler
+
+    candidate = max(int(target * candidate_scale), target + int(candidate_pad), 200)
+    attempts_done = 0
+    ring_points = []
+
+    while attempts_done < attempts and sum(len(x) for x in ring_points) < target:
+        n = min(int(cap), int(candidate * (2 ** attempts_done)))
+        P_try = local_sampler.sample(n, oversample=1.0)
+        keep = mask_glade_rings(P_try, (ring,), ring_width_m)
+        if exclude_glades:
+            keep &= mask_glades(P_try, exclude_glades)
+        if exclude_ponds:
+            keep &= mask_glades(P_try, exclude_ponds)
+        P_try = P_try[keep]
+        if len(P_try) > 0:
+            ring_points.append(P_try)
+        attempts_done += 1
+
+    if not ring_points:
+        return None
+
+    P_ring = np.concatenate(ring_points, axis=0)
+    if len(P_ring) > target:
+        if even_angle:
+            angles = np.arctan2(P_ring[:, 1] - cy, P_ring[:, 0] - cx)
+            order = np.argsort(angles)
+            pick_idx = np.linspace(0, len(order) - 1, num=target, dtype=int)
+            P_ring = P_ring[order[pick_idx]]
+        else:
+            sel = np.random.choice(len(P_ring), size=target, replace=False)
+            P_ring = P_ring[sel]
+    return P_ring
 
 def set_orientations(orient_attr, count: int, random_yaw: bool):
     if not random_yaw:
@@ -114,6 +184,151 @@ def _make_circle_discs(
 
         if material:
             UsdShade.MaterialBindingAPI(cyl.GetPrim()).Bind(material)
+
+        count += 1
+
+    return count
+
+
+def _make_projected_circle_patches(
+    stage: Usd.Stage,
+    root_path: str,
+    centers,
+    radii,
+    terrain_path: str,
+    *,
+    A=None,
+    B=None,
+    C=None,
+    z_offset_m: float,
+    segments: int = 64,
+    material: UsdShade.Material | None = None,
+):
+    if not stage:
+        return 0
+
+    root_prim = stage.GetPrimAtPath(root_path)
+    if root_prim and root_prim.IsValid():
+        stage.RemovePrim(Sdf.Path(root_path))
+
+    stage.DefinePrim(root_path, "Xform")
+
+    use_tris = (A is not None) and (B is not None) and (C is not None)
+    if use_tris:
+        centroids = (A + B + C) / 3.0
+        centroids_xy = centroids[:, :2]
+    else:
+        mn, mx = world_aabb(stage, terrain_path)
+        if mn is None or mx is None:
+            return 0
+        max_z = float(mx[2])
+        min_z = float(mn[2])
+        margin = 10.0
+        max_dist = max(1.0, (max_z - min_z) + 2.0 * margin)
+
+    count = 0
+    segs = max(6, int(segments))
+    for i, (c, r) in enumerate(zip(centers, radii)):
+        cx, cy = float(c[0]), float(c[1])
+        rr = float(r)
+        points = []
+        indices = []
+        counts = []
+
+        if use_tris:
+            pts_xy = np.zeros((segs + 1, 2), dtype=np.float32)
+            pts_xy[0, 0] = cx
+            pts_xy[0, 1] = cy
+            angles = np.linspace(0.0, 2.0 * np.pi, segs, endpoint=False, dtype=np.float32)
+            pts_xy[1:, 0] = cx + rr * np.cos(angles)
+            pts_xy[1:, 1] = cy + rr * np.sin(angles)
+
+            # Limit triangle search to a local neighborhood to avoid O(N_tris * N_points).
+            margin = max(2.0, rr * 0.25)
+            r_sel = rr + margin
+            d2_center = (centroids_xy[:, 0] - cx) ** 2 + (centroids_xy[:, 1] - cy) ** 2
+            tri_mask = d2_center <= (r_sel * r_sel)
+            if np.count_nonzero(tri_mask) >= 10:
+                local_centroids_xy = centroids_xy[tri_mask]
+                local_A = A[tri_mask]
+                local_B = B[tri_mask]
+                local_C = C[tri_mask]
+            else:
+                k = int(min(5000, len(d2_center)))
+                if k <= 0:
+                    continue
+                nearest = np.argpartition(d2_center, kth=k - 1)[:k]
+                local_centroids_xy = centroids_xy[nearest]
+                local_A = A[nearest]
+                local_B = B[nearest]
+                local_C = C[nearest]
+
+            diff = local_centroids_xy[:, None, :] - pts_xy[None, :, :]
+            d2 = (diff[:, :, 0] ** 2 + diff[:, :, 1] ** 2)
+            tid = np.argmin(d2, axis=0)
+
+            A_sel = local_A[tid]
+            B_sel = local_B[tid]
+            C_sel = local_C[tid]
+            v1 = B_sel - A_sel
+            v2 = C_sel - A_sel
+            n = np.cross(v1, v2)
+            a = n[:, 0]
+            b = n[:, 1]
+            cden = n[:, 2]
+            z = A_sel[:, 2] - (a * (pts_xy[:, 0] - A_sel[:, 0]) + b * (pts_xy[:, 1] - A_sel[:, 1])) / np.where(
+                np.abs(cden) < 1e-12, 1.0, cden
+            )
+            flat_mask = np.abs(cden) < 1e-12
+            if np.any(flat_mask):
+                z[flat_mask] = (A_sel[flat_mask, 2] + B_sel[flat_mask, 2] + C_sel[flat_mask, 2]) / 3.0
+
+            pts = np.stack([pts_xy[:, 0], pts_xy[:, 1], z + float(z_offset_m)], axis=1)
+            for p in pts:
+                points.append(Gf.Vec3f(float(p[0]), float(p[1]), float(p[2])))
+        else:
+            p_center, _ = snap_to_ground([cx, cy, max_z + margin], direction=Gf.Vec3f(0.0, 0.0, -1.0), max_dist=max_dist)
+            px, py = float(p_center[0]), float(p_center[1])
+            zc = float(p_center[2])
+            if zc >= max_z + margin - 1e-3:
+                zc = max_z
+            points.append(Gf.Vec3f(float(px), float(py), float(zc + z_offset_m)))
+            for k in range(segs):
+                ang = float(2.0 * np.pi * k / segs)
+                x = cx + rr * float(np.cos(ang))
+                y = cy + rr * float(np.sin(ang))
+                p, _ = snap_to_ground([x, y, max_z + margin], direction=Gf.Vec3f(0.0, 0.0, -1.0), max_dist=max_dist)
+                z = float(p[2])
+                if z >= max_z + margin - 1e-3:
+                    z = max_z
+                points.append(Gf.Vec3f(float(p[0]), float(p[1]), float(z + z_offset_m)))
+
+        # Triangle fan indices
+        for k in range(segs):
+            a = 0
+            b = k + 1
+            cidx = 1 if k == segs - 1 else k + 2
+            counts.append(3)
+            indices.extend([a, b, cidx])
+
+        patch_path = f"{root_path}/Patch_{i:02d}"
+        mesh = UsdGeom.Mesh.Define(stage, Sdf.Path(patch_path))
+        mesh.CreatePointsAttr(points)
+        mesh.CreateFaceVertexCountsAttr(counts)
+        mesh.CreateFaceVertexIndicesAttr(indices)
+        mesh.CreateDoubleSidedAttr(True)
+
+        dc = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+            "displayColor", Sdf.ValueTypeNames.Color3fArray, UsdGeom.Tokens.constant
+        )
+        dc.Set(Vt.Vec3fArray([Gf.Vec3f(0.55, 0.45, 0.25)]))
+        do = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+            "displayOpacity", Sdf.ValueTypeNames.FloatArray, UsdGeom.Tokens.constant
+        )
+        do.Set(Vt.FloatArray([1.0]))
+
+        if material:
+            UsdShade.MaterialBindingAPI(mesh.GetPrim()).Bind(material)
 
         count += 1
 
@@ -407,44 +622,31 @@ class Forest:
                             continue
 
                         total_target += target
-                        cx, cy = float(g.center_xy_m[0]), float(g.center_xy_m[1])
-                        margin = max(float(w), float(cfg.glade_grass_min_spacing_m), 1.0)
-                        r_sel = float(r + w + margin)
-                        d2 = (centroids_xy[:, 0] - cx) ** 2 + (centroids_xy[:, 1] - cy) ** 2
-                        tri_mask = d2 <= (r_sel * r_sel)
-
-                        if np.count_nonzero(tri_mask) >= 10:
-                            local_sampler = TerrainSampler(A[tri_mask], B[tri_mask], C[tri_mask], areas[tri_mask])
-                        else:
-                            local_sampler = sampler
-
-                        candidate = max(int(target * 4), target + 50, 200)
-                        cap = 20000
-                        attempts = 0
-                        glade_points = []
-
-                        while attempts < 3 and sum(len(x) for x in glade_points) < target:
-                            n = min(cap, candidate * (2 ** attempts))
-                            P_try = local_sampler.sample(n, oversample=1.0)
-                            keep = mask_glade_rings(P_try, (g,), cfg.glade_grass_ring_width_m)
-                            if cfg.ponds:
-                                keep &= mask_glades(P_try, cfg.ponds)
-                            P_try = P_try[keep]
-                            if len(P_try) > 0:
-                                glade_points.append(P_try)
-                            attempts += 1
-
-                        if glade_points:
-                            P_glade = np.concatenate(glade_points, axis=0)
-                            if len(P_glade) > target:
-                                sel = np.random.choice(len(P_glade), size=target, replace=False)
-                                P_glade = P_glade[sel]
+                        P_glade = _sample_ring_points(
+                            sampler,
+                            centroids_xy,
+                            A,
+                            B,
+                            C,
+                            areas,
+                            g,
+                            cfg.glade_grass_ring_width_m,
+                            target,
+                            exclude_ponds=cfg.ponds if cfg.ponds else None,
+                            min_spacing_m=cfg.glade_grass_min_spacing_m,
+                            candidate_scale=4.0,
+                            candidate_pad=50,
+                            cap=20000,
+                            attempts=3,
+                            even_angle=False,
+                        )
+                        if P_glade is not None:
                             all_glade_points.append(P_glade)
 
-                    if all_glade_points:
-                        P_grass = np.concatenate(all_glade_points, axis=0)
-                        keep_grass = mask_min_spacing_cell(P_grass, cfg.glade_grass_min_spacing_m)
-                        P_grass = P_grass[keep_grass]
+                        if all_glade_points:
+                            P_grass = np.concatenate(all_glade_points, axis=0)
+                            keep_grass = mask_min_spacing_cell(P_grass, cfg.glade_grass_min_spacing_m)
+                            P_grass = P_grass[keep_grass]
                         if total_target > 0 and len(P_grass) > total_target:
                             sel = np.random.choice(len(P_grass), size=total_target, replace=False)
                             P_grass = P_grass[sel]
@@ -495,44 +697,31 @@ class Forest:
                                 continue
 
                             total_target += target
-                            cx, cy = float(p.center_xy_m[0]), float(p.center_xy_m[1])
-                            margin = max(float(w), float(cfg.pond_grass_min_spacing_m), 1.0)
-                            r_sel = float(r + w + margin)
-                            d2 = (centroids_xy[:, 0] - cx) ** 2 + (centroids_xy[:, 1] - cy) ** 2
-                            tri_mask = d2 <= (r_sel * r_sel)
-
-                            if np.count_nonzero(tri_mask) >= 10:
-                                local_sampler = TerrainSampler(A[tri_mask], B[tri_mask], C[tri_mask], areas[tri_mask])
-                            else:
-                                local_sampler = sampler
-
-                            candidate = max(int(target * 20), 200)
-                            cap = 5000
-                            attempts = 0
-                            pond_points = []
-
-                            while attempts < 2 and sum(len(x) for x in pond_points) < target:
-                                n = min(cap, candidate * (2 ** attempts))
-                                P_try = local_sampler.sample(n, oversample=1.0)
-                                keep = mask_glade_rings(P_try, (p,), cfg.pond_grass_ring_width_m)
-                                if cfg.glades:
-                                    keep &= mask_glades(P_try, cfg.glades)
-                                P_try = P_try[keep]
-                                if len(P_try) > 0:
-                                    pond_points.append(P_try)
-                                attempts += 1
-
-                            if pond_points:
-                                P_pond = np.concatenate(pond_points, axis=0)
-                                if len(P_pond) >= target:
-                                    angles = np.arctan2(P_pond[:, 1] - cy, P_pond[:, 0] - cx)
-                                    order = np.argsort(angles)
-                                    pick_idx = np.linspace(0, len(order) - 1, num=target, dtype=int)
-                                    P_pond = P_pond[order[pick_idx]]
+                            P_pond = _sample_ring_points(
+                                sampler,
+                                centroids_xy,
+                                A,
+                                B,
+                                C,
+                                areas,
+                                p,
+                                cfg.pond_grass_ring_width_m,
+                                target,
+                                exclude_glades=cfg.glades if cfg.glades else None,
+                                min_spacing_m=cfg.pond_grass_min_spacing_m,
+                                candidate_scale=20.0,
+                                candidate_pad=0,
+                                cap=5000,
+                                attempts=2,
+                                even_angle=True,
+                            )
+                            if P_pond is not None:
                                 all_pond_points.append(P_pond)
 
                         if all_pond_points:
                             P_grass = np.concatenate(all_pond_points, axis=0)
+                            keep_grass = mask_min_spacing_cell(P_grass, cfg.pond_grass_min_spacing_m)
+                            P_grass = P_grass[keep_grass]
                             if total_target > 0 and len(P_grass) > total_target:
                                 sel = np.random.choice(len(P_grass), size=total_target, replace=False)
                                 P_grass = P_grass[sel]
@@ -586,14 +775,22 @@ class Forest:
                         )
                         warn(f"[Forest] glade discs created: {disc_count}")
                     else:
-                        apply_glade_material_subsets(
+                        centers = [g.center_xy_m for g in cfg.glades]
+                        radii = [float(g.radius_m) for g in cfg.glades]
+                        patch_count = _make_projected_circle_patches(
                             self.stage,
+                            f"{root}/GladePatches",
+                            centers,
+                            radii,
                             cfg.terrain_path,
-                            cfg.glades,
-                            mtl,
-                            subset_name="GladeMaterial",
-                            log=warn,
+                            A=A,
+                            B=B,
+                            C=C,
+                            z_offset_m=cfg.disc_z_offset_m,
+                            segments=64,
+                            material=mtl,
                         )
+                        warn(f"[Forest] glade patches created: {patch_count}")
 
                 # Pond water material
                 if cfg.ponds:
@@ -633,14 +830,22 @@ class Forest:
                             )
                             warn(f"[Forest] pond discs created: {disc_count}")
                         else:
-                            apply_glade_material_subsets(
+                            centers = [p.center_xy_m for p in cfg.ponds]
+                            radii = [float(p.radius_m) for p in cfg.ponds]
+                            patch_count = _make_projected_circle_patches(
                                 self.stage,
+                                f"{root}/PondPatches",
+                                centers,
+                                radii,
                                 cfg.terrain_path,
-                                cfg.ponds,
-                                mtl,
-                                subset_name="PondWaterMaterial",
-                                log=warn,
+                                A=A,
+                                B=B,
+                                C=C,
+                                z_offset_m=cfg.disc_z_offset_m,
+                                segments=64,
+                                material=mtl,
                             )
+                            warn(f"[Forest] pond patches created: {patch_count}")
     
     
     

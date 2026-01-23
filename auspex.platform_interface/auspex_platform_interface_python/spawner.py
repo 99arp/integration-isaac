@@ -12,6 +12,7 @@ from .objects.vegetation import Forest
 from .core.default_scene_manager import DefaultSceneManager
 from .objects.forest_config import forest_config_from_dict
 from .utils.physics import setup_physics
+from .utils.position_helper import ensure_terrain_collider
 
 import rclpy
 import omni.kit.app
@@ -70,7 +71,15 @@ class Spawner:
             #self._default_scene_manager.load_gps_scene(self._terrain_config)
             # ensure_terrain_collider()
             self._default_scene_manager.load_gps_scene(config=self._terrain_config)
+            await omni.kit.app.get_app().next_update_async()
             await self._ensure_pegasus_ready()
+            await self.spawn_forest(self._forest_config)
+            terrain_path = self._terrain_config.get("terrain_path", "/World/Terrain")
+            try:
+                ensure_terrain_collider(terrain_path=terrain_path)
+            except Exception as e:
+                warn(f"[Spawner] terrain collider setup failed: {e}")
+            await omni.kit.app.get_app().next_update_async()
             # cook colliders 
             await self.pegasus_interface.world.reset_async()
             await omni.kit.app.get_app().next_update_async() 
@@ -81,7 +90,7 @@ class Spawner:
             # await self._drone_spawner.spawn(ctx)
             await self._people_spawner.spawn(ctx)
             await self._carter_spawner.spawn(ctx)
-            await self.spawn_forest(self._forest_config)
+
             # setup_physics(hz=60) # defaults to 60 Hz and /World/PhysicsScene
         except Exception as e:
             warn(f"Spawner PLAY failed: {e}")

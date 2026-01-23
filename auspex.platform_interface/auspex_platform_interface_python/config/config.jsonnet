@@ -20,6 +20,44 @@ local rect_targets(origin, w, h, z) = [
   [origin[0], origin[1] + h, z],
 ];
 
+// Glades/ponds are shared across forest + spawn placement.
+local glades = [
+  { center: [5, 5], radius: 4 },
+  { center: [15, 15], radius: 4 },
+];
+
+local ponds = [
+  { center: [25, 25], radius: 3 },
+  { center: [30, 30], radius: 3 },
+];
+
+local glade_center(i, fallback) =
+  if std.length(glades) > 0
+  then glades[(i - 1) % std.length(glades)].center
+  else fallback;
+
+local glade_for(i, fallback) =
+  if std.length(glades) > 0
+  then glades[(i - 1) % std.length(glades)]
+  else { center: fallback, radius: 0.0 };
+
+local glade_offset(i, g) =
+  local k = i - 1;
+  local angle = k * 2.399963229728653; // golden angle
+  local ring = (std.mod(k, 5) + 1) / 6.0;
+  local r = ring * g.radius * 0.9;
+  [r * std.cos(angle), r * std.sin(angle)];
+
+local glade_pos(i, z, fallback) =
+  local g = glade_for(i, fallback);
+  local o = glade_offset(i, g);
+  [g.center[0] + o[0], g.center[1] + o[1], z];
+
+local glade_rect_origin(i, w, h, fallback_origin) =
+  local g = glade_for(i, fallback_origin);
+  local o = glade_offset(i, g);
+  [g.center[0] + o[0] - w / 2.0, g.center[1] + o[1] - h / 2.0];
+
 // Defaults (replaces YAML anchors)
 local camera_defaults = {
   capture_settings: [
@@ -93,18 +131,18 @@ local drone(i) =
 local people(i) = {
   stage_prefix: "Person_" + std.toString(i),
   character_name: "male_adult_police_04",
-  init_pos: [i * 1.0, 1.0, 0.1],
-  targets: rect_targets([i * 1.0, 1.0], people_rect_w, people_rect_h, 0.1),
+  init_pos: glade_pos(i, 0.1, [i * 1.0, 1.0]),
+  targets: rect_targets(glade_rect_origin(i, people_rect_w, people_rect_h, [i * 1.0, 1.0]), people_rect_w, people_rect_h, 0.1),
   loop: false,
   speed: 1.0,
 };
 
 local carter(i) = {
   stage_prefix: "Carter_" + std.toString(i),
-  init_pos: [i * 2.0, 3.0, 0.0],
+  init_pos: glade_pos(i + num_people, 0.0, [i * 2.0, 3.0]),
   init_yaw: 0.0,
   usd_path: null,
-  targets: rect_targets([i * 2.0, 3.0], carter_rect_w, carter_rect_h, 0.0),
+  targets: rect_targets(glade_rect_origin(i + num_people, carter_rect_w, carter_rect_h, [i * 2.0, 3.0]), carter_rect_w, carter_rect_h, 0.0),
   loop: false,
   speed: 1.0,
 };
@@ -136,14 +174,8 @@ local forest () = {
   instancer_path: "Instancer",
 
 
-  glades: [
-    { center: [5, 5], radius: 4 },
-    { center: [15, 15], radius: 4 },
-  ],
-  ponds: [
-    { center: [25, 25], radius: 3 },
-    { center: [30, 30], radius: 3 },
-  ],
+  glades: glades,
+  ponds: ponds,
 
   glade_grass_ring_width_m: 1.5,
   glade_grass_density_per_m2: 0.4,
@@ -156,8 +188,8 @@ local forest () = {
   glade_material_mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
   glade_material_sub_id: "Mulch_Wet",
   glade_material_path: "/World/Looks/GladeMulchWet",
-  glade_use_discs: true,
-  glade_disc_height_m: 0.3,
+  glade_use_discs: false,
+  glade_disc_height_m: 0.03,
   disc_z_offset_m: 0.01,
   pond_material_path: "/World/Looks/PondWater",
   pond_material_mdl_url: "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/vMaterials_2/Liquids/Water_Murky_Perlinwaves.mdl",
@@ -170,7 +202,7 @@ local forest () = {
   pond_grass_ring_width_m: 1.5,
   pond_grass_density_per_m2: 0.4,
   pond_grass_ring_count: 10,
-  pond_use_discs: true,
+  pond_use_discs: false,
   pond_disc_height_m: 0.3,
   pond_grass_min_spacing_m: 0.4,
   pond_grass_random_yaw: true,
@@ -262,11 +294,11 @@ local terrain_config = {
   "default_scene.distant_light": {
     path: "/Environment/Lights/DistantLight",
     translate: [0.0, 0.0, 0.0],
-    rotate_xyz_deg: [0.0, 45.0, 90.0],
+    rotate_xyz_deg: [0.0, 0.0, 0.0],
     scale: [1.0, 1.0, 1.0],
     color: [1.0, 1.0, 1.0],
-    enable_color_temperature: false,
-    color_temperature: 7250.0,
+    enable_color_temperature: true,
+    color_temperature: 7000.0,
     intensity: 1.0,
     exposure: 0.0,
     normalize: false,

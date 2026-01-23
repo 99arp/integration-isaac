@@ -3,20 +3,27 @@ import omni.physx
 import omni.usd
 from pxr import UsdPhysics, UsdGeom, Usd, Gf
 from .terminal_logger import warn
+from omni.physx.scripts import utils as physx_utils
 
 
 
 
-def snap_to_terrain(stage, terrain_path, pos_xyz, z_offset=0.0):
+def snap_to_terrain(stage, terrain_path, pos_xyz, z_offset=0.0, height_margin=10.0):
     mn, mx = world_aabb(stage, terrain_path)
     if mn is None or mx is None:
         warn(f"[snap_to_terrain] invalid terrain AABB for {terrain_path}")
         return [pos_xyz[0], pos_xyz[1], pos_xyz[2]], (0.0, 0.0, 1.0)
 
-
-
-    origin = [float(pos_xyz[0]), float(pos_xyz[1]), float(pos_xyz[2])]
-    p, n = snap_to_ground(origin, direction=Gf.Vec3f(0.0, 0.0, 1.0), max_dist=5000)
+    # Cast from above the terrain AABB downward to find the top surface.
+    max_z = float(mx[2])
+    min_z = float(mn[2])
+    origin = [float(pos_xyz[0]), float(pos_xyz[1]), max_z + float(height_margin)]
+    max_dist = max(1.0, (max_z - min_z) + 2.0 * float(height_margin))
+    p, n = snap_to_ground(origin, direction=Gf.Vec3f(0.0, 0.0, -1.0), max_dist=max_dist)
+    if p == origin:
+        # Fallback: try upward from the requested position in case collider is below.
+        origin2 = [float(pos_xyz[0]), float(pos_xyz[1]), float(pos_xyz[2])]
+        p, n = snap_to_ground(origin2, direction=Gf.Vec3f(0.0, 0.0, 1.0), max_dist=5000)
     p[2]  = p[2]+ z_offset
     return p, n
 
@@ -35,21 +42,28 @@ def snap_to_ground(pos, direction, max_dist=10000.0):
 
     
 
-def ensure_terrain_collider(terrain_path="/World/Terrain", approximation="meshSimplification"):
+def ensure_terrain_collider(terrain_path="/World/Terrain", approximation="none"):
     stage = omni.usd.get_context().get_stage()
     prim = stage.GetPrimAtPath(terrain_path)
     if not prim or not prim.IsValid():
         raise RuntimeError(f"Terrain prim invalid: {terrain_path}")
+    # Use PhysX utilities to apply the correct collision schemas for meshes.
+    physx_utils.setStaticCollider(prim, approximationShape=approximation)
 
-    # Enable collision
-    col = UsdPhysics.CollisionAPI.Apply(prim)
-    col.CreateCollisionEnabledAttr(True)  # physics:collisionEnabled :contentReference[oaicite:1]{index=1}
+    meshes = []
+    if prim.IsA(UsdGeom.Mesh):
+        meshes = [prim]
+    else:
+        for p in Usd.PrimRange(prim):
+            if p.IsA(UsdGeom.Mesh):
+                meshes.append(p)
+    if not meshes:
+        raise RuntimeError(f"No mesh prims found under: {terrain_path}")
 
-    # Tell PhysX how to build a collider for the mesh
-    mc = UsdPhysics.MeshCollisionAPI.Apply(prim)
-    mc.CreateApproximationAttr().Set(approximation)  # "none", "meshSimplification", ... :contentReference[oaicite:2]{index=2}
-
-    warn(f"[terrain] collisionEnabled={col.GetCollisionEnabledAttr().Get()} approx={mc.GetApproximationAttr().Get()}")
+    for mesh_prim in meshes:
+        mc = UsdPhysics.MeshCollisionAPI(mesh_prim)
+        approx = mc.GetApproximationAttr().Get() if mc else None
+        warn(f"[terrain] collider={mesh_prim.GetPath()} approx={approx}")
 
 
 

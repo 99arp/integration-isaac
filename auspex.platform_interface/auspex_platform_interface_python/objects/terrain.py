@@ -303,9 +303,13 @@ def detect_and_clean_nodata_rim(H):
             for _ in range(6):
                 mask = np.isnan(Hf)
                 if not mask.any(): break
+                if mask.all():
+                    Hf[:] = 0.0
+                    break
                 shifts = [np.roll(Hf, s, 0) for s in (1,-1)]
                 shifts += [np.roll(Hf, s, 1) for s in (1,-1)]
-                nbr = np.nanmean(np.stack([Hf, *shifts], 0), 0)
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    nbr = np.nanmean(np.stack([Hf, *shifts], 0), 0)
                 Hf[mask] = nbr[mask]
             H = np.nan_to_num(Hf, nan=float(np.nanmedian(Hf)))
     else:
@@ -481,7 +485,7 @@ def write_mesh(prim_path, points_u, indices, fcounts, stage, normals=None, displ
 
             UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
             PhysxSchema.PhysxCollisionAPI.Apply(mesh.GetPrim())
-            UsdPhysics.MeshCollisionAPI.Apply(mesh.GetPrim()).CreateApproximationAttr().Set("mesh")
+            UsdPhysics.MeshCollisionAPI.Apply(mesh.GetPrim()).CreateApproximationAttr().Set("meshSimplification")
         except Exception:
             pass
     if add_uvs:
