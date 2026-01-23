@@ -306,10 +306,13 @@ def detect_and_clean_nodata_rim(H):
                 if mask.all():
                     Hf[:] = 0.0
                     break
-                shifts = [np.roll(Hf, s, 0) for s in (1,-1)]
-                shifts += [np.roll(Hf, s, 1) for s in (1,-1)]
-                with np.errstate(invalid="ignore", divide="ignore"):
-                    nbr = np.nanmean(np.stack([Hf, *shifts], 0), 0)
+                shifts = [np.roll(Hf, s, 0) for s in (1, -1)]
+                shifts += [np.roll(Hf, s, 1) for s in (1, -1)]
+                stack = np.stack([Hf, *shifts], 0)
+                valid = np.isfinite(stack)
+                valid_count = valid.sum(0)
+                acc = np.where(valid, stack, 0.0).sum(0)
+                nbr = np.divide(acc, valid_count, out=np.zeros_like(acc), where=valid_count > 0)
                 Hf[mask] = nbr[mask]
             H = np.nan_to_num(Hf, nan=float(np.nanmedian(Hf)))
     else:
@@ -588,19 +591,18 @@ def generate_terrain(config: dict) -> None:
             warn("No river lines inside AOI after clip.")
     else:
         warn("No rivers returned by OSM.")
-    warn("Rasterizing river mask...")
-    if out_geojson:
+    if out_geojson and not rivers_clip.empty:
+        warn("Rasterizing river mask...")
         # Use the clipped lines for the mask
         mask = rivers_to_mask(rivers_clip, utm_epsg, transform, dem_utm.shape, config.river_width_m)
+        mask_soft = soften(mask, config.bank_softness_m, config.pixel_size_m)
+
+        # Carve the DEM
+        info("Carving...")
+        dem_carved = carve(dem_utm, mask_soft, config.carve_depth_m)
     else:
-        mask = np.zeros(dem_utm.shape, dtype=np.float32)
-
-    mask_soft = soften(mask, config.bank_softness_m, config.pixel_size_m)
-
-
-    # Carve the DEM
-    info("Carving...")
-    dem_carved = carve(dem_utm, mask_soft, config.carve_depth_m)
+        warn("Skipping river mask rasterization: no rivers to process.")
+        dem_carved = dem_utm
 
     cell_x = float(transform.a)
     cell_y = abs(float(transform.e))
