@@ -221,8 +221,9 @@ local forest () = {
 
   tree_models: [
     // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Eastern_Hemlock.usd",
-    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Honey_Locust.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Plant_Tropical/Cuban_Royal_Palm.usd",
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Largetooth_Aspen.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Golden_Chain.usd",
     // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Red_Ash.usd",
   ],
   grass_models: [
@@ -266,6 +267,61 @@ local terrain_config = {
   ot_api_key: "68cf219537c227f22ffb6b94b9ba34f4",
   temp_output_dir: "/tmp/auspex_terrain",
   prim_path: "/World/Terrain",
+  material_path: "/World/Looks/TerrainMaterial",
+  ground_materials: [
+    {
+      name: "MulchDry",
+      path: "/World/Looks/MulchDry",
+      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+      sub_id: "Mulch_Dry",
+    },
+    {
+      name: "MulchWet",
+      path: "/World/Looks/MulchWet",
+      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+      sub_id: "Mulch_Wet",
+    },
+    {
+      name: "MulchSun",
+      path: "/World/Looks/MulchSun",
+      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+      sub_id: "Mulch_Sun",
+    },
+    {
+      name: "Leaves",
+      path: "/World/Looks/Leaves",
+      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+      sub_id: "ground_leaves_green",
+    },
+  ],
+  ground_blend: {
+    layers: [
+      {
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+        sub_id: "Ground_Aggregate_Heavy_Moss",
+      },
+      {
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+        sub_id: "Mulch_Dry",
+      },
+      {
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+        sub_id: "Ground_Aggregate_Slightly_Mossy",
+      },
+      {
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+        sub_id: "Ground_Aggregate_Exposed",
+      },
+    ],
+    uv_primvar: "st",
+    mask_res: 1024,
+    base_freq: 6,
+    octaves: 5,
+    softness: 0.08,
+    coverages: [0.28, 0.12, 0.12],
+    seed: 42,
+    mask_macro_scale: 0.15,
+  },
 };
 
 
