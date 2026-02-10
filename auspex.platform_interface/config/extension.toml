@@ -52,6 +52,8 @@ icon = "data/icon.png"
 "isaacsim.core.api" = {}
 "omni.timeline"  = {}
 "omni.usd"       = {}
+"isaacsim.ros2.bridge" = { optional = true }
+"isaacsim.sensors.camera" = {}
 
 [[python.module]]
 name = "auspex_platform_interface_python"

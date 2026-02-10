@@ -55,6 +55,93 @@ local front_camera(zmq_port, ros2_topic) = {
   },
 };
 
+// Default publish mode for all cameras: "zmq", "ros", or "both"
+local default_publish_mode = "both";
+
+// Follow-me camera: positioned 2 m behind and 0.5 m above the drone,
+// pitched down slightly to keep the drone in frame.
+local follow_me_camera(droneName, zmq_port, ros2_topic, publisher) = {
+  [droneName + "_followCamera"]: {
+    type: "camera",
+    X: -2.0,
+    Y: 0.0,
+    Z: -0.5,
+    Roll: 0,
+    Pitch: -10,
+    Yaw: 0,
+    fov: 90,
+    resolution: [640, 480],
+    publish_rate: 30,
+    publisher: publisher,
+    zmq_port: zmq_port,
+    ros2_topic: ros2_topic,
+    name: droneName + "_followCamera",
+  },
+};
+
+// Front camera for drones 1-4
+local named_front_camera(droneName, zmq_port, ros2_topic, publisher) = {
+  [droneName + "_frontCamera"]: {
+    type: "camera",
+    X: 0.15,
+    Y: 0.0,
+    Z: 0.0,
+    Roll: 0,
+    Pitch: 0,
+    Yaw: 0,
+    fov: 90,
+    resolution: [640, 480],
+    publish_rate: 30,
+    publisher: publisher,
+    zmq_port: zmq_port,
+    ros2_topic: ros2_topic,
+    name: droneName + "_frontCamera",
+  },
+};
+
+// Back camera for drones 1-4
+local named_back_camera(droneName, zmq_port, ros2_topic, publisher) = {
+  [droneName + "_backCamera"]: {
+    type: "camera",
+    X: -0.15,
+    Y: 0.0,
+    Z: 0.0,
+    Roll: 0,
+    Pitch: 0,
+    Yaw: 180,
+    fov: 90,
+    resolution: [640, 480],
+    publish_rate: 30,
+    publisher: publisher,
+    zmq_port: zmq_port,
+    ros2_topic: ros2_topic,
+    name: droneName + "_backCamera",
+  },
+};
+
+// Stereoscopic depth camera (drone 4 only, always ROS)
+local stereo_depth_camera(droneName, ros2_topic_rgb, ros2_topic_depth) = {
+  [droneName + "_stereoDepth"]: {
+    type: "stereo_depth",
+    X: 0.15,
+    Y: 0.0,
+    Z: 0.0,
+    Roll: 0,
+    Pitch: 0,
+    Yaw: 0,
+    fov: 90,
+    resolution: [640, 480],
+    publish_rate: 30,
+    publisher: "ros",
+    baseline_mm: 55.0,
+    // Optional: set to a RealSense USD asset path to use asset-based depth
+    // asset_path: "...",
+    ros2_topic_rgb: ros2_topic_rgb,
+    ros2_topic_depth: ros2_topic_depth,
+    name: droneName + "_stereoDepth",
+  },
+};
+
 local terrain_config = {
   lat: 5.1650,
   lon: 102.8400,
@@ -203,7 +290,25 @@ local drone(i) =
   // GPS delta is relative to terrain centre (cx, cy) which is the GPS origin
   local dx = xy[0] - cx;
   local dy = xy[1] - cy;
-  
+
+  // --- Camera list for this drone ---
+  // Every drone gets a follow-me camera.
+  local follow_cam = [follow_me_camera(droneName, base_port + (i - 1) * 3, topicPrefix + "/follow_camera/image_raw", default_publish_mode)];
+
+  // Drones 1-4 get a front camera.
+  local front_cams =
+    if i >= 2 && i <= 5 then [
+      named_front_camera(droneName, base_port + (i - 1) * 3 + 1, topicPrefix + "/front_camera/image_raw", default_publish_mode),
+    ]
+    else [];
+
+  // Drone 4 additionally gets a stereoscopic depth camera (always ROS).
+  local stereo_cams =
+    if i == 1 then [
+      stereo_depth_camera(droneName, topicPrefix + "/stereo_depth/rgb", topicPrefix + "/stereo_depth/depth"),
+    ]
+    else [];
+
   {
     name: droneName,
     // Terrain-local position for the sim (used by snap_to_terrain)
@@ -218,7 +323,7 @@ local drone(i) =
       vehicle_id: i,
       px4_autolaunch: true,
       px4_dir: "/home/qnc/PX4-Autopilot",
-      enable_lockstep: true,
+      enable_lockstep: false, // needs to be true
       num_rotors: 4,
       input_offset: [0, 0, 0, 0],
       input_scaling: [1000.0, 1000.0, 1000.0, 1000.0],
@@ -226,10 +331,16 @@ local drone(i) =
       update_rate: 100
 
     },
+    // Pass camera defaults so drone.py can use them
+    camera_defaults: {
+      FPS: 10,
+      Width: 640,
+      Height: 480,
+    },
     sensors: {
-      cameras: [
-        front_camera(base_port + i, topicPrefix + "/front_camera/image_raw"),
-      ],
+      publish_mode: default_publish_mode,
+      zmq_base_port: base_port,
+      cameras: follow_cam + front_cams + stereo_cams,
     },
   };
 

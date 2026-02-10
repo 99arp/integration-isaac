@@ -71,6 +71,13 @@ class DroneSpawner(BaseSpawner):
         self._save_spawned_paths([d._drone_prim for d in self.spawned])
         await ctx.world.reset_async()
 
+        # Attach sensors AFTER world reset so render products are ready
+        for drone in self.spawned:
+            try:
+                await drone.attach_sensors_async()
+            except Exception as e:
+                ctx.warn(f"Failed to attach sensors for {drone._drone_name}: {e}")
+
     async def cleanup(self, ctx):
         for drone in self.spawned:
             try:

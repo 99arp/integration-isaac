@@ -17,6 +17,7 @@ import rclpy
 from geometry_msgs.msg import PoseStamped
 from pegasus.simulator.logic.vehicle_manager import VehicleManager
 from .sensors.camera import CameraSensor
+from .sensors.stereo_depth_camera import StereoDepthCameraSensor
 from .sensors.sensor import Sensor 
 from ..utils.px4_launcher_tool_mux import PX4LaunchToolMuxed
 from ..utils.log_publisher import LogPublisher
@@ -57,7 +58,9 @@ class Drone:
     def spawn(self):
         self.load_drone(self._drone_config)
         self._build_sensors()
-        self.attach_sensors()
+        # NOTE: attach_sensors is NOT called here.
+        # The spawner must call  await drone.attach_sensors_async()
+        # AFTER world.reset_async() so that the render pipeline is ready.
 
         print(f"spawn drone {self._drone_name}")
 
@@ -102,37 +105,129 @@ class Drone:
         #     backends=backends,
         # )
 
-    def attach_sensors(self):
+    async def attach_sensors_async(self):
+        """Attach every sensor built by _build_sensors to the stage.
+
+        Must be awaited **after** ``world.reset_async()`` so that the
+        render pipeline and USD stage are fully initialised.
+        """
         print(f"attach sensors for drone {self._drone_name}")
+        if not self._sensors:
+            carb.log_warn(f"No sensors to attach for {self._drone_name}")
+            return
+
+        for sensor in self._sensors:
+            try:
+                await sensor.attach()
+            except Exception as e:
+                carb.log_error(
+                    f"Failed to attach sensor {sensor.__class__.__name__} "
+                    f"for {self._drone_name}: {e}"
+                )
+                import traceback
+                traceback.print_exc()
+
+    def attach_sensors(self):
+        """Synchronous wrapper — schedules attach_sensors_async.
+
+        Prefer calling ``await attach_sensors_async()`` directly from
+        an async context for reliable operation.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+
+        if loop and loop.is_running():
+            asyncio.ensure_future(self.attach_sensors_async())
+        else:
+            asyncio.run(self.attach_sensors_async())
 
 
     def _build_sensors(self):
+        """Build camera sensors from the drone config.
+
+        The ``sensors.cameras`` list in config may contain entries with a
+        ``type`` field:
+          * ``"camera"``        – standard RGB camera (default)
+          * ``"stereo_depth"``  – stereoscopic depth camera (SingleViewDepthSensor)
+
+        Each entry's ``publisher`` field controls output transport:
+          * ``"zmq"``  – ZMQ publisher (default)
+          * ``"ros"``  – ROS 2 publisher
+        """
 
         print(f"build sensors for drone {self._drone_name}")
         sensors: List[Sensor] = []
         sensors_config = self._drone_config.get("sensors", {}) or {}
         cameras_list = sensors_config.get("cameras", []) or []
 
-        # for camera_entry in cameras_list:
-        #     if not isinstance(camera_entry, dict) or not camera_entry:
-        #         continue
-        #     camera_name, camera_settings = next(iter(camera_entry.items()))
-        #     if not isinstance(camera_settings, dict):
-        #         camera_settings = {}
-        #     camera_settings = {"name": camera_name, **camera_settings}
-        #     sensors.append(
-        #         CameraSensor(
-        #             drone_prim=
-        #             camera_name=camera_name,
-        #             camera_settings=camera_settings,
-        #             camera_defaults=self._camera_defaults,
-        #             enable_zmq_cameras=self._enable_zmq_cameras,
-        #             enable_ros_publisher=self._enable_ros_publisher,
-        #             zmq_base_port=self._zmq_base_port,
-        #             camera_publishers=self._camera_publishers,
-        #             camera_objects=self._camera_objects,
-        #         )
-        #     )
+        # Global defaults coming from the top-level config
+        camera_defaults = self._drone_config.get("camera_defaults", {})
+        if not camera_defaults:
+            # Fallback reasonable defaults
+            camera_defaults = {"FPS": 30, "Width": 640, "Height": 480}
+        # Normalise keys so downstream code can use FPS / Width / Height
+        camera_defaults.setdefault("FPS", 30)
+        camera_defaults.setdefault("Width", 640)
+        camera_defaults.setdefault("Height", 480)
+
+        # Global publish mode ("zmq" or "ros"); per-camera can override.
+        global_publish_mode = sensors_config.get("publish_mode", "zmq")
+        enable_zmq = global_publish_mode == "zmq"
+        enable_ros = global_publish_mode == "ros"
+
+        zmq_base_port = sensors_config.get("zmq_base_port", 5555)
+
+        for camera_entry in cameras_list:
+            if not isinstance(camera_entry, dict) or not camera_entry:
+                continue
+
+            # Each entry is  { "<camera_name>": { <settings> } }
+            camera_name, camera_settings = next(iter(camera_entry.items()))
+            if not isinstance(camera_settings, dict):
+                camera_settings = {}
+            camera_settings = {"name": camera_name, **camera_settings}
+
+            cam_type = camera_settings.get("type", "camera")
+            publisher = camera_settings.get("publisher", global_publish_mode)
+
+            # Normalise publisher to a set for the "both" / list support
+            if isinstance(publisher, list):
+                pub_modes = set(publisher)
+            elif publisher == "both":
+                pub_modes = {"zmq", "ros"}
+            else:
+                pub_modes = {publisher}
+
+            if cam_type == "stereo_depth":
+                # ── Stereoscopic depth camera (always publishes over ROS) ──
+                sensors.append(
+                    StereoDepthCameraSensor(
+                        drone_prim=self._drone_prim,
+                        camera_name=camera_name,
+                        camera_settings=camera_settings,
+                        camera_defaults=camera_defaults,
+                        camera_objects=self._camera_objects,
+                        baseline_mm=camera_settings.get("baseline_mm", 55.0),
+                    )
+                )
+            else:
+                # ── Standard RGB camera ───────────────────────────────────
+                sensors.append(
+                    CameraSensor(
+                        drone_prim=self._drone_prim,
+                        camera_name=camera_name,
+                        camera_settings=camera_settings,
+                        camera_defaults=camera_defaults,
+                        enable_zmq_cameras="zmq" in pub_modes,
+                        enable_ros_publisher="ros" in pub_modes,
+                        zmq_base_port=zmq_base_port,
+                        camera_publishers=self._camera_publishers,
+                        camera_objects=self._camera_objects,
+                    )
+                )
+
         self._sensors = sensors
         return sensors
     
@@ -266,7 +361,14 @@ class Drone:
         # prevent double cleanup even if something below fails
         self._cleaned_up = True
 
-        # remove zmqs and ros in future
+        # Stop all ZMQ camera publishers and release their ports
+        for pub in self._camera_publishers:
+            try:
+                pub.stop()
+            except Exception as e:
+                carb.log_warn(f"Failed to stop ZMQ publisher for {self._drone_name}: {e}")
+        self._camera_publishers.clear()
+
         try:
             if self._drone_backend is not None:
                 try:
