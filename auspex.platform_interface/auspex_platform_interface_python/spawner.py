@@ -11,6 +11,7 @@ from .spawners.context import SpawnContext
 from .utils.log_viewer import LogViewer
 from .objects.vegetation import Forest
 from .core.default_scene_manager import DefaultSceneManager
+from .core.geo_ref import GeoRefConfig, TerrainGeoConverter
 from .objects.vegetation.forest_config import forest_config_from_dict
 from .utils.physics import setup_physics
 from .utils.position_helper import ensure_terrain_collider
@@ -104,6 +105,18 @@ class Spawner:
                 self._force_rebuild = False
             await omni.kit.app.get_app().next_update_async()
             await self._ensure_pegasus_ready()
+            # Set the Pegasus global GPS origin so all vehicles and GPS sensors
+            # reference the terrain's lat/lon as (0,0,0).
+            try:
+                tc = self._terrain_config
+                self.pegasus_interface.set_global_coordinates(
+                    latitude=float(tc["lat"]),
+                    longitude=float(tc["lon"]),
+                    altitude=float(tc.get("origin_alt", 0.0)),
+                )
+                info(f"[Spawner] Pegasus GPS origin set to ({tc['lat']}, {tc['lon']})")
+            except Exception as e:
+                warn(f"[Spawner] Failed to set Pegasus GPS origin: {e}")
             self._clear_spawned_agents()
             if not used_cache:
                 await self.spawn_forest(self._forest_config)
@@ -215,10 +228,38 @@ class Spawner:
         forest = Forest(forest_config=forest_config)
 
     def _build_ctx(self):
+        geo_converter = None
+        try:
+            tc = self._terrain_config
+            stage = omni.usd.get_context().get_stage()
+            terrain_path = tc.get("prim_path", "/World/Terrain")
+            geo_cfg = GeoRefConfig(
+                origin_lat=float(tc["lat"]),
+                origin_lon=float(tc["lon"]),
+                origin_alt=float(tc.get("origin_alt", 0.0)),
+                yaw_deg=float(tc.get("yaw_deg", 0.0)),
+            )
+            geo_converter = TerrainGeoConverter(
+                stage=stage,
+                terrain_prim_path=terrain_path,
+                cfg=geo_cfg,
+                # The terrain mesh (0,0) is the SW corner of the AOI;
+                # the GPS origin (lat,lon) is the centre, so offset by half-AOI.
+                terrain_xy_offset_m=(
+                    float(tc["aoi_length_m"]) / 2.0,
+                    float(tc["aoi_width_m"]) / 2.0,
+                    0.0,
+                ),
+            )
+            info(f"[Spawner] GeoRef origin: ({geo_cfg.origin_lat}, {geo_cfg.origin_lon})")
+        except Exception as e:
+            warn(f"[Spawner] Failed to build TerrainGeoConverter: {e}")
+
         return SpawnContext(
             pegasus_interface=self.pegasus_interface,
             terrain_config=self._terrain_config,
             warn=warn,
             info=info,
+            geo_converter=geo_converter,
         )
         

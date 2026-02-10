@@ -20,44 +20,6 @@ local rect_targets(origin, w, h, z) = [
   [origin[0], origin[1] + h, z],
 ];
 
-// Glades/ponds are shared across forest + spawn placement.
-local glades = [
-  { center: [5, 5], radius: 4 },
-  { center: [15, 15], radius: 4 },
-];
-
-local ponds = [
-  { center: [25, 25], radius: 3 },
-  { center: [30, 30], radius: 3 },
-];
-
-local glade_center(i, fallback) =
-  if std.length(glades) > 0
-  then glades[(i - 1) % std.length(glades)].center
-  else fallback;
-
-local glade_for(i, fallback) =
-  if std.length(glades) > 0
-  then glades[(i - 1) % std.length(glades)]
-  else { center: fallback, radius: 0.0 };
-
-local glade_offset(i, g) =
-  local k = i - 1;
-  local angle = k * 2.399963229728653; // golden angle
-  local ring = (std.mod(k, 5) + 1) / 6.0;
-  local r = ring * g.radius * 0.9;
-  [r * std.cos(angle), r * std.sin(angle)];
-
-local glade_pos(i, z, fallback) =
-  local g = glade_for(i, fallback);
-  local o = glade_offset(i, g);
-  [g.center[0] + o[0], g.center[1] + o[1], z];
-
-local glade_rect_origin(i, w, h, fallback_origin) =
-  local g = glade_for(i, fallback_origin);
-  local o = glade_offset(i, g);
-  [g.center[0] + o[0] - w / 2.0, g.center[1] + o[1] - h / 2.0];
-
 // Defaults (replaces YAML anchors)
 local camera_defaults = {
   capture_settings: [
@@ -93,9 +55,128 @@ local front_camera(zmq_port, ros2_topic) = {
   },
 };
 
+local terrain_config = {
+  lat: 5.1650,
+  lon: 102.8400,
+  origin_alt: 0.0,     // altitude of the GPS origin in metres AMSL
+  yaw_deg: 0.0,        // rotation of terrain axes relative to ENU (0 = +X=East, +Y=North)
+  pixel_size_m: 1.0,
+  aoi_length_m: 1000,
+  aoi_width_m: 1000,
+  river_width_m: 10.0,
+  carve_depth_m: 5.0,
+  bank_softness_m: 10.0,
+  dem_type: "COP30",
+  ot_api_key: "68cf219537c227f22ffb6b94b9ba34f4",
+  temp_output_dir: "/tmp/auspex_terrain",
+  prim_path: "/World/Terrain",
+  material_path: "/World/Looks/TerrainMaterial",
+  ground_materials: [
+    {
+      name: "MulchDry",
+      path: "/World/Looks/MulchDry",
+      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+      sub_id: "Mulch_Dry",
+    },
+    {
+      name: "MulchWet",
+      path: "/World/Looks/MulchWet",
+      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+      sub_id: "Mulch_Wet",
+    },
+    {
+      name: "MulchSun",
+      path: "/World/Looks/MulchSun",
+      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+      sub_id: "Mulch_Sun",
+    },
+    {
+      name: "Leaves",
+      path: "/World/Looks/Leaves",
+      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+      sub_id: "ground_leaves_green",
+    },
+  ],
+  ground_blend: {
+    layers: [
+      {
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+        sub_id: "Ground_Aggregate_Heavy_Moss",
+      },
+      {
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+        sub_id: "Mulch_Dry",
+      },
+      {
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+        sub_id: "Ground_Aggregate_Slightly_Mossy",
+      },
+      {
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+        sub_id: "Ground_Aggregate_Exposed",
+      },
+    ],
+    uv_primvar: "st",
+    mask_res: 1024,
+    base_freq: 6,
+    octaves: 5,
+    softness: 0.08,
+    coverages: [0.28, 0.12, 0.12],
+    seed: 42,
+    mask_macro_scale: 0.15,
+  },
+};
+
+// The terrain mesh has (0,0) at the SW corner.  The GPS lat/lon corresponds
+// to the *centre* of the AOI, so all object positions must be offset by half
+// the AOI dimensions so they end up in the middle of the terrain.
+local cx = terrain_config.aoi_length_m / 2.0;
+local cy = terrain_config.aoi_width_m  / 2.0;
+
+// Glades/ponds are shared across forest + spawn placement.
+// Positions are in terrain-mesh coordinates, centred near (cx, cy).
+// Offsets and radii scale with the smaller AOI dimension.
+local aoi_min = std.min(terrain_config.aoi_length_m, terrain_config.aoi_width_m);
+local glades = [
+  { center: [cx - 0.015 * aoi_min, cy - 0.015 * aoi_min], radius: 0.004 * aoi_min },
+  { center: [cx + 0.015 * aoi_min, cy + 0.015 * aoi_min], radius: 0.004 * aoi_min },
+];
+
+local ponds = [
+  { center: [cx + 0.025 * aoi_min, cy + 0.025 * aoi_min], radius: 0.003 * aoi_min },
+  { center: [cx + 0.030 * aoi_min, cy + 0.030 * aoi_min], radius: 0.003 * aoi_min },
+];
+
+local glade_center(i, fallback) =
+  if std.length(glades) > 0
+  then glades[(i - 1) % std.length(glades)].center
+  else fallback;
+
+local glade_for(i, fallback) =
+  if std.length(glades) > 0
+  then glades[(i - 1) % std.length(glades)]
+  else { center: fallback, radius: 0.0 };
+
+local glade_offset(i, g) =
+  local k = i - 1;
+  local angle = k * 2.399963229728653; // golden angle
+  local ring = (std.mod(k, 5) + 1) / 6.0;
+  local r = ring * g.radius * 0.9;
+  [r * std.cos(angle), r * std.sin(angle)];
+
+local glade_pos(i, z, fallback) =
+  local g = glade_for(i, fallback);
+  local o = glade_offset(i, g);
+  [g.center[0] + o[0], g.center[1] + o[1], z];
+
+local glade_rect_origin(i, w, h, fallback_origin) =
+  local g = glade_for(i, fallback_origin);
+  local o = glade_offset(i, g);
+  [g.center[0] + o[0] - w / 2.0, g.center[1] + o[1] - h / 2.0];
+
 // Base carter position (shared with drones)
 local carter_pos(i) =
-  glade_pos(i + num_people, 0.0, [i * 2.0, 3.0]);
+  glade_pos(i + num_people, 0.0, [cx + i * 0.002 * aoi_min, cy + 0.003 * aoi_min]);
 
 // Drone positions: distributed around carters
 local drone_offset(i) =
@@ -110,13 +191,27 @@ local drone_pos(i) =
   local off = drone_offset(i);
   [base[0] + off[0], base[1] + off[1], base[2] + z_height];
 
+// Approximate metre offset -> lat/lon delta for the config origin
+local meters_per_deg_lat = 111320.0;
+local meters_per_deg_lon = 111320.0 * std.cos(terrain_config.lat * 3.141592653589793 / 180.0);
+
 local drone(i) =
   local droneName = "Drone_" + std.toString(i);
   local topicPrefix = "/drone_" + std.toString(i);
+  // Compute a small XY offset in metres, then express as GPS
+  local xy = drone_pos(i);  // [x_m, y_m, z_m] in terrain-local (mesh coords)
+  // GPS delta is relative to terrain centre (cx, cy) which is the GPS origin
+  local dx = xy[0] - cx;
+  local dy = xy[1] - cy;
   
   {
     name: droneName,
-    position: drone_pos(i),
+    // Terrain-local position for the sim (used by snap_to_terrain)
+    position: xy,
+    // GPS coordinates derived from terrain origin + offset from centre
+    lat: terrain_config.lat  + dy / meters_per_deg_lat,
+    lon: terrain_config.lon  + dx / meters_per_deg_lon,
+    alt: terrain_config.origin_alt + xy[2],
     // Per-drone PX4 log ZMQ port used by the LogPublisher
     px4_log_zmq_port: base_log_port + i,
     px4_mavlink_backend: {
@@ -141,8 +236,8 @@ local drone(i) =
 local people(i) = {
   stage_prefix: "Person_" + std.toString(i),
   character_name: "male_adult_police_04",
-  init_pos: glade_pos(i, 0.1, [i * 1.0, 1.0]),
-  targets: rect_targets(glade_rect_origin(i, people_rect_w, people_rect_h, [i * 1.0, 1.0]), people_rect_w, people_rect_h, 0.1),
+  init_pos: glade_pos(i, 0.1, [cx + i * 0.001 * aoi_min, cy + 0.001 * aoi_min]),
+  targets: rect_targets(glade_rect_origin(i, people_rect_w, people_rect_h, [cx + i * 0.001 * aoi_min, cy + 0.001 * aoi_min]), people_rect_w, people_rect_h, 0.1),
   loop: false,
   speed: 1.0,
 };
@@ -152,7 +247,7 @@ local carter(i) = {
   init_pos: carter_pos(i),
   init_yaw: 0.0,
   usd_path: null,
-  targets: rect_targets(glade_rect_origin(i + num_people, carter_rect_w, carter_rect_h, [i * 2.0, 3.0]), carter_rect_w, carter_rect_h, 0.0),
+  targets: rect_targets(glade_rect_origin(i + num_people, carter_rect_w, carter_rect_h, [cx + i * 0.002 * aoi_min, cy + 0.003 * aoi_min]), carter_rect_w, carter_rect_h, 0.0),
   loop: false,
   speed: 1.0,
 };
@@ -264,77 +359,6 @@ local forest () = {
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Privet.usd"
   ]
 };
-local terrain_config = {
-  lat: 37.7749,
-  lon: -122.4194,
-  pixel_size_m: 1.0,
-  aoi_length_m: 1000,
-  aoi_width_m: 1000,
-  river_width_m: 10.0,
-  carve_depth_m: 5.0,
-  bank_softness_m: 10.0,
-  dem_type: "COP30",
-  ot_api_key: "68cf219537c227f22ffb6b94b9ba34f4",
-  temp_output_dir: "/tmp/auspex_terrain",
-  prim_path: "/World/Terrain",
-  material_path: "/World/Looks/TerrainMaterial",
-  ground_materials: [
-    {
-      name: "MulchDry",
-      path: "/World/Looks/MulchDry",
-      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-      sub_id: "Mulch_Dry",
-    },
-    {
-      name: "MulchWet",
-      path: "/World/Looks/MulchWet",
-      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-      sub_id: "Mulch_Wet",
-    },
-    {
-      name: "MulchSun",
-      path: "/World/Looks/MulchSun",
-      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-      sub_id: "Mulch_Sun",
-    },
-    {
-      name: "Leaves",
-      path: "/World/Looks/Leaves",
-      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-      sub_id: "ground_leaves_green",
-    },
-  ],
-  ground_blend: {
-    layers: [
-      {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Heavy_Moss",
-      },
-      {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-        sub_id: "Mulch_Dry",
-      },
-      {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Slightly_Mossy",
-      },
-      {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Exposed",
-      },
-    ],
-    uv_primvar: "st",
-    mask_res: 1024,
-    base_freq: 6,
-    octaves: 5,
-    softness: 0.08,
-    coverages: [0.28, 0.12, 0.12],
-    seed: 42,
-    mask_macro_scale: 0.15,
-  },
-};
-
-
 
 
 {
@@ -350,8 +374,8 @@ local terrain_config = {
     cumulus_enabled: true,
     current_date: "2025-01-20",
     current_time_h: 16.5,
-    latitude: 37.7749,
-    longitude: -122.4194,
+    latitude: 5.1650,
+    longitude: 102.8400,
     north_orientation_deg: 0.0,
     disable_env_sun_light: false,
     stop_sunstudy: true,
