@@ -91,7 +91,7 @@ class Spawner:
             # setup_physics(hz=60) 
             #self._default_scene_manager.load_gps_scene(self._terrain_config)
             # ensure_terrain_collider()
-            self._log_viewer.start()
+            #self._log_viewer.start()
             used_cache = False
             if self._scene_cache.enabled and not self._force_rebuild and self._scene_cache.exists():
                 try:
@@ -167,7 +167,7 @@ class Spawner:
     
     def shutdown(self):
         # Stop the log viewer first
-        self._log_viewer.stop()
+        #self._log_viewer.stop()
 
         ctx = self._ctx or self._build_ctx()
         self._drone_spawner.clear(ctx)

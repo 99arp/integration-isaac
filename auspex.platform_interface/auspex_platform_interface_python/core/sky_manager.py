@@ -32,6 +32,9 @@ class SkyManager:
         disable_env_sun_light: bool = True,
         # stop sunstudy playback so it doesn't keep changing things
         stop_sunstudy: bool = True,
+        # tame environment dome light to prevent wash-out
+        tame_dome_intensity: float | None = None,
+        tame_dome_exposure: float | None = None,
     ) -> bool:
         usd_context = omni.usd.get_context()
         stage = usd_context.get_stage()
@@ -92,6 +95,17 @@ class SkyManager:
                 if p.startswith("/Environment") and prim.GetTypeName() == "DistantLight":
                     UsdLux.DistantLight(prim).GetIntensityAttr().Set(0.0)
                     UsdGeom.Imageable(prim).MakeInvisible()
+
+        # Tame the environment dome light so the sky doesn't wash out the scene
+        if tame_dome_intensity is not None or tame_dome_exposure is not None:
+            dome_int = tame_dome_intensity if tame_dome_intensity is not None else 0.35
+            dome_exp = tame_dome_exposure if tame_dome_exposure is not None else -1.5
+            self.tame_environment_lights(
+                stage,
+                dome_intensity=dome_int,
+                dome_exposure=dome_exp,
+                kill_env_distant=disable_env_sun_light,
+            )
 
         return True
 

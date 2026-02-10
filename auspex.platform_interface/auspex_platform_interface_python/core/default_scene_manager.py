@@ -121,6 +121,8 @@ class DefaultSceneManager:
             "north_orientation_deg",
             "disable_env_sun_light",
             "stop_sunstudy",
+            "tame_dome_intensity",
+            "tame_dome_exposure",
         }
         kwargs = {k: sky_cfg[k] for k in allowed_keys if k in sky_cfg}
         t = asyncio.ensure_future(self._sky.setup_dynamic_sky(**kwargs))
