@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 from .utils.terminal_logger import warn, info
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
 from isaacsim.core.api.world import World
@@ -13,9 +14,13 @@ from .core.default_scene_manager import DefaultSceneManager
 from .objects.vegetation.forest_config import forest_config_from_dict
 from .utils.physics import setup_physics
 from .utils.position_helper import ensure_terrain_collider
+from .utils.scene_cache import SceneCache, compute_scene_cache_key, resolve_cache_dir
 
 import rclpy
 import omni.kit.app
+import omni.usd
+
+
 class Spawner:
 
     def __init__(self, config):
@@ -35,8 +40,14 @@ class Spawner:
         self._px4_dir = self.config.get("px4_dir", None)
         self._people_spawner = PeopleSpawner(self._people_configs, self._terrain_config)
         self._carter_spawner = CarterSpawner(self._carter_configs, self._terrain_config)
-        self._drone_spawner = DroneSpawner(self._drone_configs, self._px4_dir)
+        self._drone_spawner = DroneSpawner(self._drone_configs, self._px4_dir, self._terrain_config)
         self._default_scene_manager = DefaultSceneManager(config_loader=self.config)
+        scene_cache_cfg = self.config.get("scene_cache", {}) or {}
+        cache_enabled = bool(scene_cache_cfg.get("enabled", True))
+        cache_dir = resolve_cache_dir(Path(__file__).resolve().parent, scene_cache_cfg.get("dir"))
+        cache_key = compute_scene_cache_key(self._terrain_config, self._forest_config)
+        self._scene_cache = SceneCache(cache_dir=cache_dir, key=cache_key, enabled=cache_enabled)
+        self._force_rebuild = False
         self.spawned_drones = self._drone_spawner.spawned
         self._ctx = None
         try:
@@ -45,7 +56,6 @@ class Spawner:
             warn("RCLPY already initialized")
         # Log viewer subprocess management
         self._log_viewer = LogViewer(self._drone_configs, warn, info)
-        # self._log_viewer.start()
 
     async def _ensure_pegasus_ready(self) -> None:
         if self._pegasus_ready:
@@ -66,14 +76,37 @@ class Spawner:
 
     async def _on_play_async(self) -> None:
         try:
+            # Wait until the USD stage is actually available.
+            app = omni.kit.app.get_app()
+            for _ in range(20):
+                stage = omni.usd.get_context().get_stage()
+                if stage and stage.GetRootLayer():
+                    break
+                await app.next_update_async()
+            else:
+                warn("[Spawner] Stage not ready after 20 frames; proceeding anyway")
+
             #TODO : Move phyics to default secene manager and make input configurable via config file
             # setup_physics(hz=60) 
             #self._default_scene_manager.load_gps_scene(self._terrain_config)
             # ensure_terrain_collider()
-            self._default_scene_manager.load_gps_scene(config=self._terrain_config)
+            self._log_viewer.start()
+            used_cache = False
+            if self._scene_cache.enabled and not self._force_rebuild and self._scene_cache.exists():
+                try:
+                    info(f"[Spawner] Loading cached scene: {self._scene_cache.usd_path}")
+                    self._default_scene_manager.load_cached_scene(str(self._scene_cache.usd_path))
+                    used_cache = True
+                except Exception as e:
+                    warn(f"[Spawner] Failed to load cached scene: {e}")
+            if not used_cache:
+                self._default_scene_manager.load_gps_scene(config=self._terrain_config)
+                self._force_rebuild = False
             await omni.kit.app.get_app().next_update_async()
             await self._ensure_pegasus_ready()
-            await self.spawn_forest(self._forest_config)
+            self._clear_spawned_agents()
+            if not used_cache:
+                await self.spawn_forest(self._forest_config)
             terrain_path = self._terrain_config.get("terrain_path", "/World/Terrain")
             try:
                 ensure_terrain_collider(terrain_path=terrain_path)
@@ -83,8 +116,16 @@ class Spawner:
             # cook colliders 
             await self.pegasus_interface.world.reset_async()
             await omni.kit.app.get_app().next_update_async() 
+
+            if not used_cache and self._scene_cache.enabled:
+                try:
+                    self._scene_cache.ensure_dir()
+                    self._default_scene_manager.save_stage_flattened(str(self._scene_cache.usd_path))
+                    info(f"[Spawner] Saved scene cache: {self._scene_cache.usd_path}")
+                except Exception as e:
+                    warn(f"[Spawner] Scene cache save failed: {e}")
             
-            #await self.spawn_drones(self._drone_configs)
+            await self.spawn_drones(self._drone_configs)
             self._ctx = self._build_ctx()
             ctx = self._ctx
             # await self._drone_spawner.spawn(ctx)
@@ -123,31 +164,50 @@ class Spawner:
         self.pegasus_interface.world.clear_all_callbacks()
         self._default_scene_manager.cleanup()
 
+    def _clear_spawned_agents(self) -> None:
+        ctx = self._ctx or self._build_ctx()
+        for spawner in (self._people_spawner, self._carter_spawner, self._drone_spawner):
+            try:
+                spawner.clear_stale_prims()
+            except Exception:
+                pass
+            try:
+                spawner.clear(ctx)
+            except Exception:
+                pass
+
+    def clear_scene_cache(self) -> int:
+        removed = 0
+        try:
+            removed = self._scene_cache.clear_all()
+        except Exception:
+            removed = 0
+        self._force_rebuild = True
+        info(f"[Spawner] Scene cache cleared ({removed} file(s)). Rebuild forced on next play.")
+        return removed
+
 
     async def spawn_drones(self, drone_configs):
         if self._spawn_complete:
             return
-        
+
         if self._spawn_started and not (self._spawn_task and self._spawn_task.done()):
             return
         self._spawn_task = asyncio.current_task()
         self._spawn_started = True
 
         ctx = self._ctx or self._build_ctx()
-        self._drone_spawner = DroneSpawner(drone_configs, self._px4_dir)
-        self.spawned_drones = self._drone_spawner.spawned
         await self._drone_spawner.spawn(ctx)
+        self.spawned_drones = self._drone_spawner.spawned
         self._spawn_complete = True
 
     async def spawn_people(self, person_configs):
         ctx = self._ctx or self._build_ctx()
-        spawner = PeopleSpawner(person_configs, self._terrain_config)
-        await spawner.spawn(ctx)
+        await self._people_spawner.spawn(ctx)
 
     async def spawn_carters(self, carter_configs):
         ctx = self._ctx or self._build_ctx()
-        spawner = CarterSpawner(carter_configs, self._terrain_config)
-        await spawner.spawn(ctx)
+        await self._carter_spawner.spawn(ctx)
 
     async def spawn_forest(self, forest_config):
         warn("Spawning forest")

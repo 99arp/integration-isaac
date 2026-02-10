@@ -40,6 +40,7 @@ class PeopleSpawner(BaseSpawner):
                 speed = person_cfg.get("speed", 1.0)
                 controller.set_targets(targets, loop=loop, speed=speed)
 
+        self._save_spawned_paths([getattr(p, "_stage_prefix", "") for p in self.spawned if getattr(p, "_stage_prefix", None)])
         await ctx.world.reset_async()
 
     def clear(self, ctx):
@@ -69,3 +70,4 @@ class PeopleSpawner(BaseSpawner):
                     pass
 
         self.spawned = []
+        self._clear_spawned_paths()

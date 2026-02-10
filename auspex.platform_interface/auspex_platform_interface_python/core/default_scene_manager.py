@@ -8,6 +8,7 @@
 #
 
 import asyncio
+from pathlib import Path
 from typing import List
 
 import carb
@@ -79,6 +80,18 @@ class DefaultSceneManager:
         self._lights.add_distant_light(self._stage)
         return self._loaded_objects
 
+    def load_cached_scene(self, stage_path: str) -> List:
+        """Load a cached USD stage from disk."""
+        self._stage = self._stage_manager.open_stage(stage_path)
+        self._loaded_objects = []
+        env = self._stage.GetPrimAtPath("/Environment") if self._stage else None
+        if env and env.IsValid():
+            self._stage_manager.remove_prim_if_exists("/Environment")
+        self._schedule_sky_setup()
+        self._physics_manager.setup(hz=60.0, stage=self._stage)
+        self._lights.add_distant_light(self._stage)
+        return self._loaded_objects
+
     def load_ground_plane(self):
         """Load and configure the ground plane."""
         ground = self._ground_plane_manager.create()
@@ -136,6 +149,17 @@ class DefaultSceneManager:
         self._stage = None
         self._stage_manager.cleanup()
         carb.log_info("Default scene manager cleaned up")
+
+    def save_stage_flattened(self, stage_path: str) -> None:
+        stage = self._stage or self._stage_manager.get_stage()
+        if not stage:
+            raise RuntimeError("No USD stage open")
+
+        target = Path(stage_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        layer = stage.Flatten()
+        layer.Export(str(target))
+
     def get_loaded_objects(self) -> List:
         """Get the list of loaded objects.
         

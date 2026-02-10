@@ -14,6 +14,11 @@ class StageManager:
         self._stage = omni.usd.get_context().get_stage()
         return self._stage
 
+    def open_stage(self, path: str):
+        omni.usd.get_context().open_stage(path)
+        self._stage = omni.usd.get_context().get_stage()
+        return self._stage
+
     def get_stage(self):
         if self._stage is None:
             self._stage = omni.usd.get_context().get_stage()

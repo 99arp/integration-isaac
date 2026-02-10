@@ -8,10 +8,12 @@
 #
 
 import gc
+import asyncio
 
 import carb
 import carb.settings
 import omni
+import omni.kit.app
 import omni.timeline
 import omni.ui as ui
 import omni.usd
@@ -53,6 +55,7 @@ class Extension(omni.ext.IExt):
             on_play=self._spawner.on_play,
             on_pause=self._spawner.on_pause,
             on_stop=self._spawner.on_stop,
+            on_clear_cache=self._spawner.clear_scene_cache,
         )
         self._window = None
         self._init_subscriptions()
@@ -64,12 +67,29 @@ class Extension(omni.ext.IExt):
         try:
             auto_play = True
             if auto_play and self._ui_builder:
-                self._ui_builder.press_play()
+                # Defer to a later frame so the USD stage is fully loaded first.
+                asyncio.ensure_future(self._deferred_auto_play())
         except Exception as e:
             carb.log_error(f"Failed to evaluate auto_play_on_startup: {e}")
 
         carb.log_info("Auspex Platform Interface extension initialized")
 
+    async def _deferred_auto_play(self):
+        """Wait for the USD stage to be fully ready, then start playback."""
+        # Give Kit a few frames to finish loading the stage.
+        app = omni.kit.app.get_app()
+        for _ in range(10):
+            stage = omni.usd.get_context().get_stage()
+            if stage and stage.GetRootLayer():
+                break
+            await app.next_update_async()
+        else:
+            carb.log_warn("[Extension] Stage not ready after 10 frames; starting anyway")
+
+        # One more frame to let other extensions settle.
+        await app.next_update_async()
+        self._ui_builder.press_play()
+        carb.log_info("[Extension] Deferred auto-play triggered")
 
 
 
@@ -215,5 +235,4 @@ class Extension(omni.ext.IExt):
             
         except Exception as e:
             carb.log_error(f"Error during extension shutdown: {e}")
-
 

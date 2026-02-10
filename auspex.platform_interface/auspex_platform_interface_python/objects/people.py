@@ -204,7 +204,10 @@ class Person:
             # If we are still far away from the target position, keep moving towards it
             if distance_to_target_position > 0.1:
                 self.character_graph.set_variable("Action", "Walk")
-                self.character_graph.set_variable("PathPoints", [carb.Float3(self._state.position), carb.Float3(self._target_position)])
+                self.character_graph.set_variable(
+                    "PathPoints",
+                    [carb.Float3(self._state.position), carb.Float3(self._target_position)],
+                )
                 self.character_graph.set_variable("Walk", self._target_speed)
             else:
                 # If we are close to the target position, stop moving
@@ -225,7 +228,6 @@ class Person:
         """
         self._target_position = np.array(position)
         self._target_speed = walk_speed
-
 
     def update_state(self, dt: float):
         """

@@ -140,6 +140,7 @@ class Drone:
         carb.log_warn(f"Loading drone configuration for {self._drone_name}")
         drone_prim = self._drone_prim
         px4_config_def = drone_config.get("px4_mavlink_backend", {})
+        px4_autolaunch = px4_config_def.get("px4_autolaunch", True)
         # Per-drone PX4 log ZMQ port from config.jsonnet (px4_log_zmq_port)
         log_port = drone_config.get("px4_log_zmq_port")
         if log_port is None:
@@ -150,7 +151,7 @@ class Drone:
         cfg = MultirotorConfig()
         px4_config = PX4MavlinkBackendConfig({
             "vehicle_id": px4_config_def.get("vehicle_id", 1),
-            "px4_autolaunch": px4_config_def.get("px4_autolaunch", True),
+            "px4_autolaunch": px4_autolaunch,
             "px4_dir": px4_config_def.get("px4_dir", str(self._px4_dir)),
             "px4_vehicle_model": self._pegasus.px4_default_airframe,
             "enable_lockstep": px4_config_def.get("enable_lockstep", True),
@@ -162,7 +163,7 @@ class Drone:
         })
 
         
-        
+
 
 
         print(px4_config, "for drone", self._drone_name)
@@ -171,19 +172,22 @@ class Drone:
         if self._log_publisher is None and log_port is not None:
             self._log_publisher = LogPublisher(port=log_port)
 
-        px4_backend = PX4MavlinkBackend(px4_config)
-
         # Use configured PX4 dir; fall back to the instance-level px4_dir
         launch_px4_dir = px4_config_def.get("px4_dir") or str(self._px4_dir)
 
-        self.px4_launch_tool = PX4LaunchToolMuxed(
-            px4_dir=launch_px4_dir,
-            vehicle_id=px4_config_def.get("vehicle_id", 1),
-            px4_model=self._pegasus.px4_default_airframe,
-            log_publisher=self._log_publisher,
-            stream=self._drone_name,
-        )
-        self.px4_launch_tool.launch_px4()
+        if not px4_autolaunch:
+            self.px4_launch_tool = PX4LaunchToolMuxed(
+                px4_dir=launch_px4_dir,
+                vehicle_id=px4_config_def.get("vehicle_id", 1),
+                px4_model=self._pegasus.px4_default_airframe,
+                log_publisher=self._log_publisher,
+                stream=self._drone_name,
+            )
+            self.px4_launch_tool.launch_px4()
+        else:
+            self.px4_launch_tool = None
+
+        px4_backend = PX4MavlinkBackend(px4_config)
         backends = [px4_backend]
         self._drone_backend = px4_backend
         cfg.backends = backends
@@ -282,6 +286,14 @@ class Drone:
                     carb.log_warn(f"Failed to close LogPublisher for {self._drone_name}: {e}")
                 finally:
                     self._log_publisher = None
+
+            try:
+                vm = VehicleManager.get_vehicle_manager()
+                vehicle = vm.get_vehicle(self._drone_prim)
+                if vehicle:
+                    vm.remove_vehicle(self._drone_prim)
+            except Exception:
+                pass
         finally:
             # Always try to terminate the PX4 process even if the backend/world
             # shutdown above failed, since lingering PX4 instances block restart.

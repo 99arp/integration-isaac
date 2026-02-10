@@ -93,12 +93,22 @@ local front_camera(zmq_port, ros2_topic) = {
   },
 };
 
-// Position function: row-major grid
+// Base carter position (shared with drones)
+local carter_pos(i) =
+  glade_pos(i + num_people, 0.0, [i * 2.0, 3.0]);
+
+// Drone positions: distributed around carters
+local drone_offset(i) =
+  local k = i - 1;
+  local angle = k * 2.399963229728653; // golden angle
+  local r = 1.5;
+  [r * std.cos(angle), r * std.sin(angle), 0.0];
+
 local drone_pos(i) =
-  local idx = i - 1;
-  local col = idx % cols;
-  local row = std.floor(idx / cols);
-  [col * spacing, row * spacing, z_height];
+  local carter_idx = if num_carters > 0 then ((i - 1) % num_carters) + 1 else 1;
+  local base = carter_pos(carter_idx);
+  local off = drone_offset(i);
+  [base[0] + off[0], base[1] + off[1], base[2] + z_height];
 
 local drone(i) =
   local droneName = "Drone_" + std.toString(i);
@@ -111,7 +121,7 @@ local drone(i) =
     px4_log_zmq_port: base_log_port + i,
     px4_mavlink_backend: {
       vehicle_id: i,
-      px4_autolaunch: false,
+      px4_autolaunch: true,
       px4_dir: "/home/qnc/PX4-Autopilot",
       enable_lockstep: true,
       num_rotors: 4,
@@ -139,7 +149,7 @@ local people(i) = {
 
 local carter(i) = {
   stage_prefix: "Carter_" + std.toString(i),
-  init_pos: glade_pos(i + num_people, 0.0, [i * 2.0, 3.0]),
+  init_pos: carter_pos(i),
   init_yaw: 0.0,
   usd_path: null,
   targets: rect_targets(glade_rect_origin(i + num_people, carter_rect_w, carter_rect_h, [i * 2.0, 3.0]), carter_rect_w, carter_rect_h, 0.0),

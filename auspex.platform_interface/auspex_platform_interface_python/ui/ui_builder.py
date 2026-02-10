@@ -20,7 +20,7 @@ from .styles import get_button_styles, get_label_styles, get_layout_spacing
 
 
 class UIBuilder:
-    def __init__(self, config, on_play=None, on_pause=None, on_stop=None):
+    def __init__(self, config, on_play=None, on_pause=None, on_stop=None, on_clear_cache=None):
         # UI elements and state
         self._ui_elements = []
         self._buttons = {}
@@ -39,6 +39,7 @@ class UIBuilder:
         self._on_play_cb = on_play
         self._on_pause_cb = on_pause
         self._on_stop_cb = on_stop
+        self._on_clear_cache_cb = on_clear_cache
         
         # Get styles
         self._button_styles = get_button_styles()
@@ -156,6 +157,14 @@ class UIBuilder:
                         height=35,
                         clicked_fn=self._on_clear_stage
                     )
+
+                    # Clear Scene Cache Button
+                    self._buttons["clear_cache"] = ui.Button(
+                        "CLEAR SCENE CACHE",
+                        style=self._button_styles["clear"],
+                        height=35,
+                        clicked_fn=self._on_clear_cache
+                    )
                     
                     # Scenario status label
                     self._labels["scenario_status"] = ui.Label(
@@ -221,10 +230,8 @@ class UIBuilder:
             if not self._scenario_loaded:
                 carb.log_warn("No scenario loaded - playing timeline without a scenario")
 
-            # Run external callback first so it also works even if timeline events don't fire.
-            if self._on_play_cb:
-                self._on_play_cb()
-
+            # Spawner is triggered via the timeline PLAY event callback in
+            # Extension._on_timeline_event, so we only start the timeline here.
             self._timeline.play()
             carb.log_info("Timeline playing")
         except Exception as e:
@@ -278,6 +285,18 @@ class UIBuilder:
             carb.log_error(f"Failed to clear stage: {e}")
             self._update_scenario_status(f"Clear failed: {str(e)}")
 
+    def _on_clear_cache(self):
+        """Clear the cached USD scene so next play rebuilds the world."""
+        try:
+            removed = 0
+            if self._on_clear_cache_cb:
+                removed = int(self._on_clear_cache_cb() or 0)
+            self._update_scenario_status(f"Scene cache cleared ({removed} file(s)). Rebuild on next Play.")
+            carb.log_info(f"Scene cache cleared ({removed} file(s))")
+        except Exception as e:
+            carb.log_error(f"Failed to clear scene cache: {e}")
+            self._update_scenario_status(f"Cache clear failed: {str(e)}")
+
     ######################################################################################
     # UI State Management Functions
     ######################################################################################
@@ -313,6 +332,9 @@ class UIBuilder:
                 
             if "clear" in self._buttons:
                 self._buttons["clear"].enabled = True
+
+            if "clear_cache" in self._buttons:
+                self._buttons["clear_cache"].enabled = True
                 
         except Exception as e:
             carb.log_error(f"Failed to update button states: {e}")

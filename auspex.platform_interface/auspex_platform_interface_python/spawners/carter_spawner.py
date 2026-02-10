@@ -50,6 +50,7 @@ class CarterSpawner(BaseSpawner):
                 speed = carter_cfg.get("speed", 1.0)
                 controller.set_targets(targets, loop=loop, speed=speed)
 
+        self._save_spawned_paths([getattr(r, "_prim_path", "") for r in self.spawned if getattr(r, "_prim_path", None)])
         await ctx.world.reset_async()
 
     def clear(self, ctx):
@@ -67,3 +68,4 @@ class CarterSpawner(BaseSpawner):
                 except Exception:
                     pass
         self.spawned = []
+        self._clear_spawned_paths()
