@@ -100,103 +100,131 @@ def _log_proto_counts(label: str, proto_idx: np.ndarray, proto_paths) -> None:
     warn(f"[Forest] {label} proto counts: {dict(zip(uniq.tolist(), counts.tolist()))}")
 
 
-def _collect_glade_ring_points(cfg, sampler, centroids_xy, A, B, C, areas) -> tuple[np.ndarray, int]:
-    if not cfg.glades:
+def _collect_ring_points(
+    *,
+    sampler,
+    centroids_xy,
+    A,
+    B,
+    C,
+    areas,
+    rings,
+    ring_width_m: float,
+    density_per_m2: float,
+    max_instances: int,
+    min_spacing_m: float,
+    ring_count: int = 0,
+    exclude_glades=None,
+    exclude_ponds=None,
+    candidate_scale: float,
+    candidate_pad: int,
+    cap: int,
+    attempts: int,
+    even_angle: bool,
+) -> tuple[np.ndarray, int]:
+    if not rings:
         return np.zeros((0, 3), dtype=np.float32), 0
 
     all_points = []
     total_target = 0
-    for g in cfg.glades:
-        r = float(g.radius_m)
-        w = float(cfg.glade_grass_ring_width_m)
-        ring_area_m2 = float(np.pi) * ((r + w) ** 2 - r**2)
-        target = int(cfg.glade_grass_density_per_m2 * ring_area_m2)
-        target = min(int(cfg.glade_grass_max_instances), max(0, target))
-        if ring_area_m2 <= 0 or target <= 0:
+    ring_width_m = float(ring_width_m)
+    density_per_m2 = float(density_per_m2)
+    max_instances = int(max_instances)
+    ring_count = int(ring_count)
+
+    for ring in rings:
+        r = float(ring.radius_m)
+        ring_area_m2 = None
+
+        if ring_count > 0:
+            target = ring_count
+        else:
+            ring_area_m2 = float(np.pi) * ((r + ring_width_m) ** 2 - r**2)
+            target = int(density_per_m2 * ring_area_m2)
+
+        target = min(max_instances, max(0, int(target)))
+        if target <= 0:
+            continue
+        if ring_count <= 0 and ring_area_m2 is not None and ring_area_m2 <= 0:
             continue
 
         total_target += target
-        P_glade = sample_ring_points(
+        P_ring = sample_ring_points(
             sampler,
             centroids_xy,
             A,
             B,
             C,
             areas,
-            g,
-            cfg.glade_grass_ring_width_m,
+            ring,
+            ring_width_m,
             target,
-            exclude_ponds=cfg.ponds if cfg.ponds else None,
-            min_spacing_m=cfg.glade_grass_min_spacing_m,
-            candidate_scale=4.0,
-            candidate_pad=50,
-            cap=20000,
-            attempts=3,
-            even_angle=False,
+            exclude_glades=exclude_glades if exclude_glades else None,
+            exclude_ponds=exclude_ponds if exclude_ponds else None,
+            min_spacing_m=min_spacing_m,
+            candidate_scale=candidate_scale,
+            candidate_pad=candidate_pad,
+            cap=cap,
+            attempts=attempts,
+            even_angle=even_angle,
         )
-        if P_glade is not None:
-            all_points.append(P_glade)
+        if P_ring is not None:
+            all_points.append(P_ring)
 
     if not all_points:
         return np.zeros((0, 3), dtype=np.float32), total_target
 
     P_ring = np.concatenate(all_points, axis=0)
-    keep_ring = mask_min_spacing_cell(P_ring, cfg.glade_grass_min_spacing_m)
+    keep_ring = mask_min_spacing_cell(P_ring, min_spacing_m)
     P_ring = P_ring[keep_ring]
     P_ring = _cap_points(P_ring, total_target)
     return P_ring, total_target
+
+
+def _collect_glade_ring_points(cfg, sampler, centroids_xy, A, B, C, areas) -> tuple[np.ndarray, int]:
+    return _collect_ring_points(
+        sampler=sampler,
+        centroids_xy=centroids_xy,
+        A=A,
+        B=B,
+        C=C,
+        areas=areas,
+        rings=cfg.glades,
+        ring_width_m=cfg.glade_grass_ring_width_m,
+        density_per_m2=cfg.glade_grass_density_per_m2,
+        max_instances=cfg.glade_grass_max_instances,
+        min_spacing_m=cfg.glade_grass_min_spacing_m,
+        ring_count=0,
+        exclude_ponds=cfg.ponds,
+        candidate_scale=4.0,
+        candidate_pad=50,
+        cap=20000,
+        attempts=3,
+        even_angle=False,
+    )
 
 
 def _collect_pond_ring_points(cfg, sampler, centroids_xy, A, B, C, areas) -> tuple[np.ndarray, int]:
-    if not cfg.ponds:
-        return np.zeros((0, 3), dtype=np.float32), 0
-
-    all_points = []
-    total_target = 0
-    for p in cfg.ponds:
-        r = float(p.radius_m)
-        w = float(cfg.pond_grass_ring_width_m)
-
-        if cfg.pond_grass_ring_count > 0:
-            target = int(cfg.pond_grass_ring_count)
-        else:
-            ring_area_m2 = float(np.pi) * ((r + w) ** 2 - r**2)
-            target = int(cfg.pond_grass_density_per_m2 * ring_area_m2)
-
-        target = min(int(cfg.pond_grass_max_instances), max(0, target))
-        if target <= 0:
-            continue
-
-        total_target += target
-        P_pond = sample_ring_points(
-            sampler,
-            centroids_xy,
-            A,
-            B,
-            C,
-            areas,
-            p,
-            cfg.pond_grass_ring_width_m,
-            target,
-            exclude_glades=cfg.glades if cfg.glades else None,
-            min_spacing_m=cfg.pond_grass_min_spacing_m,
-            candidate_scale=20.0,
-            candidate_pad=0,
-            cap=5000,
-            attempts=2,
-            even_angle=True,
-        )
-        if P_pond is not None:
-            all_points.append(P_pond)
-
-    if not all_points:
-        return np.zeros((0, 3), dtype=np.float32), total_target
-
-    P_ring = np.concatenate(all_points, axis=0)
-    keep_ring = mask_min_spacing_cell(P_ring, cfg.pond_grass_min_spacing_m)
-    P_ring = P_ring[keep_ring]
-    P_ring = _cap_points(P_ring, total_target)
-    return P_ring, total_target
+    return _collect_ring_points(
+        sampler=sampler,
+        centroids_xy=centroids_xy,
+        A=A,
+        B=B,
+        C=C,
+        areas=areas,
+        rings=cfg.ponds,
+        ring_width_m=cfg.pond_grass_ring_width_m,
+        density_per_m2=cfg.pond_grass_density_per_m2,
+        max_instances=cfg.pond_grass_max_instances,
+        min_spacing_m=cfg.pond_grass_min_spacing_m,
+        ring_count=cfg.pond_grass_ring_count,
+        exclude_glades=cfg.glades,
+        candidate_scale=20.0,
+        candidate_pad=0,
+        cap=5000,
+        attempts=2,
+        even_angle=True,
+    )
 
 
 class Forest:
