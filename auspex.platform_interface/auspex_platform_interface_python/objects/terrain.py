@@ -355,6 +355,23 @@ def clamp_edge_outliers(H, pixel_size_m, pct=99.5, inflate=4.0, min_delta_m=5.0)
     H[:, -1] = clamp_edge(H[:, -1], H[:, -2])
     return H
 
+def apply_edge_falloff(Z, pixel_size_m, falloff_m, power=1.5, edge_elevation_m=None):
+    if falloff_m is None or falloff_m <= 0:
+        return Z
+    H, W = Z.shape
+    if H < 2 or W < 2:
+        return Z
+    dist_x = np.minimum(np.arange(W), np.arange(W)[::-1]).astype(np.float32) * float(pixel_size_m)
+    dist_y = np.minimum(np.arange(H), np.arange(H)[::-1]).astype(np.float32) * float(pixel_size_m)
+    dist = np.minimum(dist_y[:, None], dist_x[None, :])
+    if edge_elevation_m is None:
+        edge_elevation_m = float(np.nanmin(Z))
+    edge_elevation_m = float(edge_elevation_m)
+    t = np.clip(dist / float(falloff_m), 0.0, 1.0)
+    if power and power != 1.0:
+        t = t ** float(power)
+    return edge_elevation_m * (1.0 - t) + Z * t
+
 def tris_estimate_grid(h, w):
     return 2*(h-1)*(w-1)
 def tris_estimate_extruded(h, w): 
@@ -550,6 +567,9 @@ class TerrainConfig:
     river_curve_z_offset_m: float = 0.05
     river_curve_color: tuple = (0.1, 0.3, 0.8)
     river_debug_curves: bool = True
+    edge_falloff_m: float = 0.0
+    edge_falloff_power: float = 1.5
+    edge_falloff_elevation_m: float | None = None
 
 
 def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
@@ -581,6 +601,10 @@ def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
         river_curve_z_offset_m=float(d.get("river_curve_z_offset_m", 0.05)),
         river_curve_color=tuple(float(x) for x in color),
         river_debug_curves=bool(d.get("river_debug_curves", True)),
+        edge_falloff_m=float(d.get("edge_falloff_m", 0.0)),
+        edge_falloff_power=float(d.get("edge_falloff_power", 1.5)),
+        edge_falloff_elevation_m=(None if d.get("edge_falloff_elevation_m") is None
+                                  else float(d.get("edge_falloff_elevation_m"))),
     )
 
 
@@ -653,6 +677,13 @@ def generate_terrain(config: dict) -> None:
     
     Z = detect_and_clean_nodata_rim(Z)
     Z = clamp_edge_outliers(Z, config.pixel_size_m)
+    Z = apply_edge_falloff(
+        Z,
+        config.pixel_size_m,
+        config.edge_falloff_m,
+        power=config.edge_falloff_power,
+        edge_elevation_m=config.edge_falloff_elevation_m,
+    )
     
     H_0, W_0 = Z.shape
     info(f"Final DEM size: {W_0} x {H_0} pixels")

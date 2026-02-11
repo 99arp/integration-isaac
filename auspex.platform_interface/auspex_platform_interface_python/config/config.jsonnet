@@ -336,7 +336,8 @@ local ponds_gps = [
 //    - center + corners (4 points).
 // 3) Set visible: true to show the patch. (Rendered by Forest in make_projected_rectangle_patches.)
 // Assumes origin_lat, origin_lon, origin_alt are defined above.
-local deg2rad(x) = x * std.pi / 180.0;
+local pi = std.acos(-1);
+local deg2rad(x) = x * pi / 180.0;
 
 // Rough meters->degrees conversions.
 // Lat is ~constant; Lon depends on latitude via cos(lat).

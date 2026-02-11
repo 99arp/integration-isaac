@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 import omni.usd
-from pxr import Usd
+from pxr import Usd, UsdGeom
 
 from ...core.materials import create_mdl_material, create_preview_color_material
 from .forest_config import ForestConfig
@@ -249,6 +249,23 @@ class Forest:
                 warn(f"Terrain path {cfg.terrain_path} is invalid.")
                 return
             A, B, C, _normals, areas, _P = mesh_tris_world(terrain)
+            max_slope = float(cfg.max_slope_deg)
+            if max_slope < 89.9:
+                up_axis = UsdGeom.GetStageUpAxis(self.stage)
+                up = np.array([0.0, 0.0, 1.0], dtype=np.float32)
+                if up_axis == UsdGeom.Tokens.y:
+                    up = np.array([0.0, 1.0, 0.0], dtype=np.float32)
+                dot = np.abs((_normals * up[None, :]).sum(axis=1))
+                dot = np.clip(dot, 0.0, 1.0)
+                slope_deg = np.degrees(np.arccos(dot))
+                mask = (slope_deg <= max_slope) & np.isfinite(areas) & (areas > 0.0)
+                if not np.any(mask):
+                    warn(f"[Forest] no terrain triangles below max_slope_deg={max_slope}; skipping forest")
+                    return
+                A = A[mask]
+                B = B[mask]
+                C = C[mask]
+                areas = areas[mask]
             sampler = TerrainSampler(A, B, C, areas)
             area_m2 = sampler.total_area
             target = int(cfg.canopy_density_per_m2 * area_m2)
