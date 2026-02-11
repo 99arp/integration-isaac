@@ -103,7 +103,7 @@ We need following libraries:
 
 ```
 PIL
-_jsonnet
+jsonnet
 geometry_msgs
 geopandas
 imageio
@@ -116,3 +116,7 @@ shapely
 
 
 ```
+
+and extensions on isaacsim
+- Environment Core
+- Environment Window Widgets

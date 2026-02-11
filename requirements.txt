@@ -1,0 +1,11 @@
+pillow
+jsonnet
+geopandas
+imageio
+logmux
+osmnx
+pymavlink
+pyproj
+rasterio
+shapely
+textual
