@@ -1,6 +1,6 @@
 // config.jsonnet
 
-local num_drones = 5;     // Number of drones to spawn
+local num_drones = 2;     // Number of drones to spawn
 local num_people = 5;    // Number of people to spawn
 local num_carters = 2;   // Number of Carter robots to spawn
 local base_port = 5555;    // Drone_1 camera -> 5555, Drone_2 camera -> 5556, ...
@@ -8,10 +8,13 @@ local base_log_port = 6000; // Per-drone PX4 log ZMQ base port (Drone_1 -> 6001,
 local spacing   = 2.0;     // meters between drones
 local cols      = 2;       // grid columns (2 gives: (0,0), (2,0), (0,2), (2,2), ...)
 local z_height  = 1.0;
+local physics_hz = 60;    // Physics steps per second (PX4 default is 250, lower to ease CPU load)
 local carter_rect_w = 2.5;
 local carter_rect_h = 1.5;
 local people_rect_w = 2.0;
 local people_rect_h = 1.5;
+
+// Search area of 50m x 50 m 
 
 local rect_targets(origin, w, h, z) = [
   [origin[0], origin[1], z],
@@ -328,14 +331,38 @@ local drone(i) =
       input_offset: [0, 0, 0, 0],
       input_scaling: [1000.0, 1000.0, 1000.0, 1000.0],
       zero_position_armed: [100.0, 100.0, 100.0, 100.0],
-      update_rate: 100
-
+      update_rate: physics_hz,
     },
     // Pass camera defaults so drone.py can use them
     camera_defaults: {
       FPS: 10,
       Width: 640,
       Height: 480,
+    },
+    // Spotlight – only present when the block is included.
+    // Controlled via a separate UDP command port on the backend
+    // (15540 + vehicle_id).  Send MAV_CMD_DO_SET_SERVO from any script.
+    [if i == 1 then 'light']: {
+      servo_channel: 9,        // param1 of DO_SET_SERVO
+      pwm_threshold: 1500,     // PWM >= 1500 → ON
+      // HIL_ACTUATOR_CONTROLS index for the PX4-in-the-loop path.
+      // HIL_ACTUATOR_CONTROLS index (controls[5] == PWM_MAIN_FUNC6).
+      light_actuator_index: 5,
+      light_actuator_threshold: 0.5,
+      // Rect light (searchlight style)
+      intensity: 600000.0,
+      exposure: 0.0,
+      width: 5.0,
+      height: 5.0,
+      enable_color_temperature: true,
+      color_temperature: 6500.0,
+      color: [1.0, 0.98, 0.95],
+      offset: [0.0, 0.0, 0.2], // raised by ~1m (clamped below body)
+      // Visible beam mesh (optional). Turn off to rely on haze only.
+      beam_enabled: false,
+      beam_length: 4.0,
+      beam_radius: 0.25,
+      beam_opacity: 0.22,
     },
     sensors: {
       publish_mode: default_publish_mode,
@@ -475,13 +502,18 @@ local forest () = {
 {
   spawn_objects: { on_play: true },
 
+  // Global physics rate (Hz). Used by spawner to configure both Pegasus
+  // world (physics_dt = 1/physics_hz) and the PhysX scene timestep.
+  physics_hz: physics_hz,
+
   camera_defaults: camera_defaults,
 
   "default_scene.sky": {
     enabled: true,
     sky_url: "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Skies/Dynamic/CloudySky.usd",
     cloud_coverage: 0.5,
-    haze: 0.08,
+    // Global haze to make light beams visible
+    haze: 0.6,
     cumulus_enabled: true,
     current_date: "2025-01-20",
     current_time_h: 15.0,

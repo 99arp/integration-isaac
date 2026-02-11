@@ -203,7 +203,8 @@ class UIBuilder:
                 self._world = None
 
             # Create a new World instance
-            physics_dt = self._config_loader.get('ui_settings.physics_dt', 1/60.0)
+            physics_hz = float(self._config_loader.get('physics_hz', 60))
+            physics_dt = 1.0 / physics_hz
             rendering_dt = self._config_loader.get('ui_settings.rendering_dt', 1/60.0)
             self._world = World(
                 physics_dt=physics_dt,

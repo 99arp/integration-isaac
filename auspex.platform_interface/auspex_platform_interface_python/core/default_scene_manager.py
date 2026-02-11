@@ -64,7 +64,8 @@ class DefaultSceneManager:
         # Load ground plane
         self.load_ground_plane()
         
-        self._physics_manager.setup(hz=60.0, stage=self._stage)
+        physics_hz = float(self._config_loader.get("physics_hz", 60)) if self._config_loader else 60.0
+        self._physics_manager.setup(hz=physics_hz, stage=self._stage)
         info(f"Default scene loaded with {len(self._loaded_objects)} objects")
         return self._loaded_objects
 
@@ -76,7 +77,8 @@ class DefaultSceneManager:
         self._schedule_sky_setup()
 
         self._gps_scene_builder.build(self._stage, config)
-        self._physics_manager.setup(hz=60.0, stage=self._stage)
+        physics_hz = float(self._config_loader.get("physics_hz", 60)) if self._config_loader else 60.0
+        self._physics_manager.setup(hz=physics_hz, stage=self._stage)
         self._lights.add_distant_light(self._stage)
         return self._loaded_objects
 
@@ -88,7 +90,8 @@ class DefaultSceneManager:
         if env and env.IsValid():
             self._stage_manager.remove_prim_if_exists("/Environment")
         self._schedule_sky_setup()
-        self._physics_manager.setup(hz=60.0, stage=self._stage)
+        physics_hz = float(self._config_loader.get("physics_hz", 60)) if self._config_loader else 60.0
+        self._physics_manager.setup(hz=physics_hz, stage=self._stage)
         self._lights.add_distant_light(self._stage)
         return self._loaded_objects
 

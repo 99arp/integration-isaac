@@ -78,6 +78,7 @@ class DroneSpawner(BaseSpawner):
             except Exception as e:
                 ctx.warn(f"Failed to attach sensors for {drone._drone_name}: {e}")
 
+
     async def cleanup(self, ctx):
         for drone in self.spawned:
             try:
