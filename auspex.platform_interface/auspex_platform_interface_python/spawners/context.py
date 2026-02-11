@@ -83,6 +83,38 @@ class SpawnContext:
             )
         return position
 
+    def use_gps_positions(self) -> bool:
+        return bool(self.terrain_config.get("use_gps_positions", False))
+
+    def resolve_position(
+        self,
+        cfg: Dict[str, Any],
+        *,
+        default_key: str,
+        default_pos: Optional[list[float]] = None,
+        default_alt: float = 0.0,
+        label: Optional[str] = None,
+    ) -> list[float]:
+        """Resolve a config position, preferring GPS when enabled and available."""
+        if default_pos is None:
+            default_pos = [0.0, 0.0, 0.0]
+        position = list(cfg.get(default_key, default_pos))
+        has_gps = "lat" in cfg and "lon" in cfg
+        if self.use_gps_positions() and has_gps and self.geo_converter is not None:
+            if label is None:
+                label = cfg.get("stage_prefix") or cfg.get("name") or default_key
+            alt_fallback = position[2] if len(position) > 2 else default_alt
+            return self.gps_entry_to_local(cfg, default_alt=alt_fallback, label=label)
+        return position
+
+    def gps_targets_to_local(self, targets_gps: list[Any], *, label_prefix: str) -> list[list[float]]:
+        """Convert a list of GPS target entries to terrain-local positions."""
+        targets = []
+        for idx, target in enumerate(targets_gps):
+            label = f"{label_prefix} target[{idx}]"
+            targets.append(self.gps_entry_to_local(target, label=label))
+        return targets
+
     def local_to_gps(self, x: float, y: float, z: float = 0.0) -> tuple[float, float, float]:
         """Convert terrain-local [x, y, z] back to GPS (lat, lon, alt)."""
         if self.geo_converter is None:

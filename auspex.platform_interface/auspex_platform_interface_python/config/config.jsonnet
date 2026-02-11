@@ -324,7 +324,7 @@ local ponds_gps = [
 
 // Rectangular search areas (center + length/width in meters).
 local search_areas_gps = [
-  { lat: origin_lat + 0.0012, lon: origin_lon + 0.0006, length_m: 50.0, width_m: 50.0, visible: true },
+  { lat: origin_lat + 0.0012, lon: origin_lon + 0.0006, length_m: 50.0, width_m: 50.0, visible: false },
 ];
 
 // GPS-only: keep local lists empty so fallback logic can still run if needed.

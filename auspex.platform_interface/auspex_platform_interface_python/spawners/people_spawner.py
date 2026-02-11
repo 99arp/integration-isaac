@@ -13,19 +13,14 @@ class PeopleSpawner(BaseSpawner):
         self.spawned = []
 
     def _resolve_position(self, cfg, ctx):
-        position = list(cfg.get("init_pos", [0.0, 0.0, 0.0]))
-        use_gps = bool(self._terrain_config.get("use_gps_positions", False))
-        has_gps = "lat" in cfg and "lon" in cfg
-        if use_gps and has_gps and ctx.geo_converter is not None:
-            lat = float(cfg["lat"])
-            lon = float(cfg["lon"])
-            alt = float(cfg.get("alt", position[2] if len(position) > 2 else 0.0))
-            position = ctx.gps_to_local(lat, lon, alt)
-            ctx.info(
-                f"[PeopleSpawner] {cfg.get('stage_prefix','?')}: GPS ({lat:.6f}, {lon:.6f}) "
-                f"-> terrain ({position[0]:.2f}, {position[1]:.2f}, {position[2]:.2f})"
-            )
-        return position
+        label = f"PeopleSpawner {cfg.get('stage_prefix','?')}"
+        return ctx.resolve_position(
+            cfg,
+            default_key="init_pos",
+            default_pos=[0.0, 0.0, 0.0],
+            default_alt=0.0,
+            label=label,
+        )
 
     async def spawn(self, ctx):
         ctx.warn(f"Spawning {len(self._people_configs)} people")
@@ -53,10 +48,10 @@ class PeopleSpawner(BaseSpawner):
             targets_gps = person_cfg.get("targets_gps")
             if targets_gps and ctx.geo_converter is not None:
                 try:
-                    targets = []
-                    for idx, target in enumerate(targets_gps):
-                        label = f"PeopleSpawner {stage_prefix or '?'} target[{idx}]"
-                        targets.append(ctx.gps_entry_to_local(target, label=label))
+                    targets = ctx.gps_targets_to_local(
+                        targets_gps,
+                        label_prefix=f"PeopleSpawner {stage_prefix or '?'}",
+                    )
                 except Exception as e:
                     ctx.warn(f"[PeopleSpawner] Failed to convert targets_gps: {e}")
             if targets:
