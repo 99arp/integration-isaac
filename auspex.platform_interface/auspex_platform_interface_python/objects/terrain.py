@@ -20,11 +20,8 @@ import omni.usd
 
 
 from ..utils.terminal_logger import info, warn
+from ..core.geo_ref import utm_epsg_from_lonlat
 from .river_debug import add_river_curves
-
-def utm_epsg_from_lonlat(lon, lat):
-    zone = int((lon + 180) // 6) + 1
-    return f"EPSG:{326 if lat >= 0 else 327}{zone:02d}"
 
 def make_aoi_polygons(lon, lat, length_m, width_m, utm_epsg):
     half_L = length_m / 2.0

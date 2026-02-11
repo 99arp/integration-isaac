@@ -18,16 +18,11 @@ class DroneSpawner(BaseSpawner):
              available, convert GPS -> terrain-local XYZ.
           2. Otherwise fall back to the raw ``position`` list.
         """
+        use_gps = bool(self._terrain_config.get("use_gps_positions", False))
         has_gps = "lat" in cfg and "lon" in cfg
-        if has_gps and ctx.geo_converter is not None:
-            lat = float(cfg["lat"])
-            lon = float(cfg["lon"])
-            alt = float(cfg.get("alt", 0.0))
-            position = ctx.gps_to_local(lat, lon, alt)
-            ctx.info(
-                f"[DroneSpawner] {cfg.get('name','?')}: GPS ({lat:.6f}, {lon:.6f}) "
-                f"-> terrain ({position[0]:.2f}, {position[1]:.2f}, {position[2]:.2f})"
-            )
+        if use_gps and has_gps and ctx.geo_converter is not None:
+            label = f"DroneSpawner {cfg.get('name','?')}"
+            position = ctx.gps_entry_to_local(cfg, default_alt=0.0, label=label)
         else:
             position = list(cfg.get("position", [0.0, 0.0, 0.0]))
         return position

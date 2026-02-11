@@ -2,6 +2,11 @@ import math
 from dataclasses import dataclass
 from pxr import UsdGeom, Gf
 
+
+def utm_epsg_from_lonlat(lon: float, lat: float) -> str:
+    zone = int((float(lon) + 180.0) // 6) + 1
+    return f"EPSG:{326 if float(lat) >= 0 else 327}{zone:02d}"
+
 @dataclass
 class GeoRefConfig:
     # GPS anchor for terrain-local (0,0,0)
@@ -15,6 +20,8 @@ class GeoRefConfig:
 
     # small-area conversion is fine for your 500m AOI
     earth_radius_m: float = 6378137.0  # WGS84-ish
+    # Prefer UTM-based conversion when available (matches terrain generation).
+    use_utm: bool = False
 
 class TerrainGeoConverter:
     """
@@ -57,6 +64,26 @@ class TerrainGeoConverter:
             (0.0, 0.0, 1.0),
         )
 
+        self._use_utm = False
+        self._utm_error = None
+        self._utm_fwd = None
+        self._utm_inv = None
+        self._utm_origin = None
+        self._utm_epsg = None
+        if bool(getattr(cfg, "use_utm", False)):
+            try:
+                from pyproj import CRS, Transformer
+
+                self._utm_epsg = utm_epsg_from_lonlat(self._lon0, self._lat0)
+                wgs84 = CRS.from_epsg(4326)
+                utm = CRS.from_string(self._utm_epsg)
+                self._utm_fwd = Transformer.from_crs(wgs84, utm, always_xy=True)
+                self._utm_inv = Transformer.from_crs(utm, wgs84, always_xy=True)
+                self._utm_origin = self._utm_fwd.transform(self._lon0, self._lat0)
+                self._use_utm = True
+            except Exception as e:
+                self._utm_error = str(e)
+
         self._xform_cache = UsdGeom.XformCache()
 
     def _matvec(self, R, v: Gf.Vec3d) -> Gf.Vec3d:
@@ -71,6 +98,13 @@ class TerrainGeoConverter:
         if alt is None:
             alt = self._alt0
 
+        if self._use_utm and self._utm_fwd is not None and self._utm_origin is not None:
+            x, y = self._utm_fwd.transform(float(lon), float(lat))
+            east = x - self._utm_origin[0]
+            north = y - self._utm_origin[1]
+            up = float(alt) - self._alt0
+            return Gf.Vec3d(east, north, up)
+
         dlat = math.radians(float(lat) - self._lat0)
         dlon = math.radians(float(lon) - self._lon0)
         lat0r = math.radians(self._lat0)
@@ -81,11 +115,30 @@ class TerrainGeoConverter:
         return Gf.Vec3d(east, north, up)
 
     def enu_to_gps(self, e: float, n: float, u: float = 0.0) -> tuple[float, float, float]:
+        if self._use_utm and self._utm_inv is not None and self._utm_origin is not None:
+            x = self._utm_origin[0] + float(e)
+            y = self._utm_origin[1] + float(n)
+            lon, lat = self._utm_inv.transform(x, y)
+            alt = self._alt0 + float(u)
+            return (float(lat), float(lon), float(alt))
+
         lat0r = math.radians(self._lat0)
         lat = self._lat0 + math.degrees(float(n) / self._cfg.earth_radius_m)
         lon = self._lon0 + math.degrees(float(e) / (self._cfg.earth_radius_m * math.cos(lat0r)))
         alt = self._alt0 + float(u)
         return (lat, lon, alt)
+
+    @property
+    def uses_utm(self) -> bool:
+        return bool(self._use_utm)
+
+    @property
+    def utm_error(self) -> str | None:
+        return self._utm_error
+
+    @property
+    def utm_epsg(self) -> str | None:
+        return self._utm_epsg
 
     # -------- ENU <-> TERRAIN (your coordinates) --------
     def gps_to_terrain(self, lat: float, lon: float, alt: float | None = None) -> Gf.Vec3d:

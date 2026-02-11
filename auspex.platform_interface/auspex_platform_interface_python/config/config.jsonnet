@@ -13,6 +13,12 @@ local carter_rect_w = 2.5;
 local carter_rect_h = 1.5;
 local people_rect_w = 2.0;
 local people_rect_h = 1.5;
+// Toggle GPS-based placement (glades/ponds/people/carters/drones).
+// When true, all positions must be provided as GPS.
+local use_gps_positions = true;
+// Guardrail: clamp GPS-converted positions into the AOI bounds.
+// If your GPS origin/coords are correct, you can set this to false.
+local gps_clamp_to_aoi = true;
 
 // Search area of 50m x 50 m 
 
@@ -145,11 +151,38 @@ local stereo_depth_camera(droneName, ros2_topic_rgb, ros2_topic_depth) = {
   },
 };
 
+// Searchlight defaults (drone-attached rect light)
+local searchlight = {
+  servo_channel: 9,        // param1 of DO_SET_SERVO
+  pwm_threshold: 1500,     // PWM >= 1500 → ON
+  // HIL_ACTUATOR_CONTROLS index (controls[5] == PWM_MAIN_FUNC6).
+  light_actuator_index: 5,
+  light_actuator_threshold: 0.5,
+  // Rect light (searchlight style)
+  intensity: 600000.0,
+  exposure: 0.0,
+  width: 5.0,
+  height: 5.0,
+  enable_color_temperature: true,
+  color_temperature: 6500.0,
+  color: [1.0, 0.98, 0.95],
+  offset: [0.0, 0.0, 0.2], // raised by ~1m (clamped below body)
+  // Visible beam mesh (optional). Turn off to rely on haze only.
+  beam_enabled: false,
+  beam_length: 4.0,
+  beam_radius: 0.25,
+  beam_opacity: 0.22,
+};
+
 local terrain_config = {
   lat: 5.1650,
   lon: 102.8400,
   origin_alt: 0.0,     // altitude of the GPS origin in metres AMSL
+  // If true, lat/lon is the AOI center. If false, lat/lon is the SW corner.
+  origin_is_center: false,
   yaw_deg: 0.0,        // rotation of terrain axes relative to ENU (0 = +X=East, +Y=North)
+  use_utm: true,       // use UTM for GPS <-> terrain conversion
+  use_gps_positions: use_gps_positions,
   pixel_size_m: 1.0,
   aoi_length_m: 1000,
   aoi_width_m: 1000,
@@ -223,19 +256,142 @@ local terrain_config = {
 local cx = terrain_config.aoi_length_m / 2.0;
 local cy = terrain_config.aoi_width_m  / 2.0;
 
+// GPS origin used for local <-> global conversion.
+local origin_lat = terrain_config.lat;
+local origin_lon = terrain_config.lon;
+local origin_alt = terrain_config.origin_alt;
+local gps_origin_is_center =
+  if std.objectHas(terrain_config, "origin_is_center")
+  then terrain_config.origin_is_center
+  else true;
+local gps_origin_offset = [
+  if gps_origin_is_center then cx else 0.0,
+  if gps_origin_is_center then cy else 0.0,
+  0.0,
+];
+
+// Approximate metre offset -> lat/lon delta for the config origin
+local meters_per_deg_lat = 111320.0;
+local meters_per_deg_lon = 111320.0 * std.cos(origin_lat * 3.141592653589793 / 180.0);
+
+// GPS helpers (flat-earth approximation around origin).
+// alt is optional; if omitted we use origin_alt and rely on runtime snap_to_terrain.
+local gps_to_local(lat, lon, alt=null) =
+  local dx = (lon - origin_lon) * meters_per_deg_lon;
+  local dy = (lat - origin_lat) * meters_per_deg_lat;
+  local z = if alt != null then alt - origin_alt else 0.0;
+  [gps_origin_offset[0] + dx, gps_origin_offset[1] + dy, z];
+
+local offset_to_gps(dx_m, dy_m, alt=null) = {
+  lat: origin_lat + dy_m / meters_per_deg_lat,
+  lon: origin_lon + dx_m / meters_per_deg_lon,
+  alt: if alt != null then alt else origin_alt,
+};
+
+local clamp(v, lo, hi) = std.max(lo, std.min(hi, v));
+
+local clamp_to_aoi(p) = [
+  clamp(p[0], 0.0, terrain_config.aoi_length_m),
+  clamp(p[1], 0.0, terrain_config.aoi_width_m),
+  p[2],
+];
+
+local clamp_rect_origin(origin, w, h) = [
+  clamp(origin[0], 0.0, terrain_config.aoi_length_m - w),
+  clamp(origin[1], 0.0, terrain_config.aoi_width_m - h),
+  origin[2],
+];
+
+local gps_to_local_checked(lat, lon, alt=null) =
+  local p = gps_to_local(lat, lon, alt);
+  if use_gps_positions && gps_clamp_to_aoi then clamp_to_aoi(p) else p;
+
 // Glades/ponds are shared across forest + spawn placement.
-// Positions are in terrain-mesh coordinates, centred near (cx, cy).
-// Offsets and radii scale with the smaller AOI dimension.
+// When use_gps_positions=false: positions are in terrain-mesh coordinates,
+// centred near (cx, cy), scaled by the smaller AOI dimension.
+// When use_gps_positions=true: centres are defined in GPS and radii are meters.
 local aoi_min = std.min(terrain_config.aoi_length_m, terrain_config.aoi_width_m);
-local glades = [
+local glades_mesh = [
   { center: [cx - 0.015 * aoi_min, cy - 0.015 * aoi_min], radius: 0.004 * aoi_min },
   { center: [cx + 0.015 * aoi_min, cy + 0.015 * aoi_min], radius: 0.004 * aoi_min },
 ];
 
-local ponds = [
+local ponds_mesh = [
   { center: [cx + 0.025 * aoi_min, cy + 0.025 * aoi_min], radius: 0.003 * aoi_min },
   { center: [cx + 0.030 * aoi_min, cy + 0.030 * aoi_min], radius: 0.003 * aoi_min },
 ];
+
+// Centres are defined directly in GPS (lat/lon degrees).
+local glades_gps = [
+  { lat: origin_lat + 0.00005, lon: origin_lon + 0.00005, radius_m: 4.0 },
+  { lat: origin_lat + 0.00010, lon: origin_lon + 0.00010, radius_m: 4.0 },
+];
+
+local ponds_gps = [
+  { lat: origin_lat + 0.00015, lon: origin_lon + 0.00015, radius_m: 3.0 },
+  { lat: origin_lat + 0.00020, lon: origin_lon + 0.00020, radius_m: 3.0 },
+];
+
+// Local glades/ponds are only used in mesh-mode.
+local glades = if use_gps_positions then [] else glades_mesh;
+local ponds = if use_gps_positions then [] else ponds_mesh;
+
+// Explicit GPS lists (lat/lon/alt). These must be provided when use_gps_positions=true.
+// NOTE: Offsets like +0.00012 are DEGREES, not meters.
+// Rough scale: 0.0001° latitude ≈ 11.1 m; longitude scale ≈ 11.1 m * cos(latitude).
+local drone_gps = [
+  { lat: origin_lat + 0.00005, lon: origin_lon + 0.00005, alt: origin_alt + z_height },
+  { lat: origin_lat + 0.00010, lon: origin_lon + 0.00010, alt: origin_alt + z_height },
+];
+
+local people_gps = [
+  { lat: origin_lat + 0.00012, lon: origin_lon + 0.00008, alt: origin_alt + 0.1 },
+  { lat: origin_lat + 0.00014, lon: origin_lon + 0.00009, alt: origin_alt + 0.1 },
+  { lat: origin_lat + 0.00016, lon: origin_lon + 0.00010, alt: origin_alt + 0.1 },
+  { lat: origin_lat + 0.00018, lon: origin_lon + 0.00011, alt: origin_alt + 0.1 },
+  { lat: origin_lat + 0.00020, lon: origin_lon + 0.00012, alt: origin_alt + 0.1 },
+];
+
+local carter_gps = [
+  { lat: origin_lat + 0.00007, lon: origin_lon + 0.00002, alt: origin_alt },
+  { lat: origin_lat + 0.00009, lon: origin_lon + 0.00003, alt: origin_alt },
+];
+
+// Optional GPS targets for people/carters (list per agent).
+// These offsets are also DEGREES (see note above).
+local people_targets_gps = [
+  [
+    { lat: origin_lat + 0.00012, lon: origin_lon + 0.00008, alt: origin_alt + 0.1 },
+    { lat: origin_lat + 0.00013, lon: origin_lon + 0.00009, alt: origin_alt + 0.1 },
+    { lat: origin_lat + 0.00012, lon: origin_lon + 0.00010, alt: origin_alt + 0.1 },
+    { lat: origin_lat + 0.00011, lon: origin_lon + 0.00009, alt: origin_alt + 0.1 },
+  ],
+  [
+    { lat: origin_lat + 0.00014, lon: origin_lon + 0.00009, alt: origin_alt + 0.1 },
+    { lat: origin_lat + 0.00015, lon: origin_lon + 0.00010, alt: origin_alt + 0.1 },
+    { lat: origin_lat + 0.00014, lon: origin_lon + 0.00011, alt: origin_alt + 0.1 },
+    { lat: origin_lat + 0.00013, lon: origin_lon + 0.00010, alt: origin_alt + 0.1 },
+  ],
+];
+
+local carter_targets_gps = [
+  [
+    { lat: origin_lat + 0.00007, lon: origin_lon + 0.00002, alt: origin_alt },
+    { lat: origin_lat + 0.00008, lon: origin_lon + 0.00003, alt: origin_alt },
+    { lat: origin_lat + 0.00007, lon: origin_lon + 0.00004, alt: origin_alt },
+    { lat: origin_lat + 0.00006, lon: origin_lon + 0.00003, alt: origin_alt },
+  ],
+];
+
+
+local gps_item(list, i) =
+  if list != null && std.length(list) >= i then list[i - 1] else null;
+
+// Fallback placement (meters) when no GPS list is provided.
+local fallback_people_stride_m = 2.0;
+local fallback_people_row_m = 2.0;
+local fallback_carter_stride_m = 4.0;
+local fallback_carter_row_m = 3.0;
 
 local glade_center(i, fallback) =
   if std.length(glades) > 0
@@ -257,16 +413,35 @@ local glade_offset(i, g) =
 local glade_pos(i, z, fallback) =
   local g = glade_for(i, fallback);
   local o = glade_offset(i, g);
-  [g.center[0] + o[0], g.center[1] + o[1], z];
+  local p = [g.center[0] + o[0], g.center[1] + o[1], z];
+  if use_gps_positions && gps_clamp_to_aoi then clamp_to_aoi(p) else p;
 
 local glade_rect_origin(i, w, h, fallback_origin) =
   local g = glade_for(i, fallback_origin);
   local o = glade_offset(i, g);
-  [g.center[0] + o[0] - w / 2.0, g.center[1] + o[1] - h / 2.0];
+  local p = [g.center[0] + o[0] - w / 2.0, g.center[1] + o[1] - h / 2.0, 0.0];
+  if use_gps_positions && gps_clamp_to_aoi then clamp_rect_origin(p, w, h) else p;
 
 // Base carter position (shared with drones)
 local carter_pos(i) =
-  glade_pos(i + num_people, 0.0, [cx + i * 0.002 * aoi_min, cy + 0.003 * aoi_min]);
+  local gps = gps_item(carter_gps, i);
+  if gps != null
+  then gps_to_local_checked(gps.lat, gps.lon, gps.alt)
+  else glade_pos(
+    i + num_people,
+    0.0,
+    [gps_origin_offset[0] + i * fallback_carter_stride_m, gps_origin_offset[1] + fallback_carter_row_m]
+  );
+
+local people_pos(i) =
+  local gps = gps_item(people_gps, i);
+  if gps != null
+  then gps_to_local_checked(gps.lat, gps.lon, gps.alt)
+  else glade_pos(
+    i,
+    0.1,
+    [gps_origin_offset[0] + i * fallback_people_stride_m, gps_origin_offset[1] + fallback_people_row_m]
+  );
 
 // Drone positions: distributed around carters
 local drone_offset(i) =
@@ -275,24 +450,18 @@ local drone_offset(i) =
   local r = 1.5;
   [r * std.cos(angle), r * std.sin(angle), 0.0];
 
-local drone_pos(i) =
-  local carter_idx = if num_carters > 0 then ((i - 1) % num_carters) + 1 else 1;
-  local base = carter_pos(carter_idx);
-  local off = drone_offset(i);
-  [base[0] + off[0], base[1] + off[1], base[2] + z_height];
-
-// Approximate metre offset -> lat/lon delta for the config origin
-local meters_per_deg_lat = 111320.0;
-local meters_per_deg_lon = 111320.0 * std.cos(terrain_config.lat * 3.141592653589793 / 180.0);
+local drone_pose(i) =
+  local gps = gps_item(drone_gps, i);
+  {
+    // GPS coordinates provided explicitly
+    lat: gps.lat,
+    lon: gps.lon,
+    alt: gps.alt,
+  };
 
 local drone(i) =
   local droneName = "Drone_" + std.toString(i);
   local topicPrefix = "/drone_" + std.toString(i);
-  // Compute a small XY offset in metres, then express as GPS
-  local xy = drone_pos(i);  // [x_m, y_m, z_m] in terrain-local (mesh coords)
-  // GPS delta is relative to terrain centre (cx, cy) which is the GPS origin
-  local dx = xy[0] - cx;
-  local dy = xy[1] - cy;
 
   // --- Camera list for this drone ---
   // Every drone gets a follow-me camera.
@@ -314,12 +483,9 @@ local drone(i) =
 
   {
     name: droneName,
-    // Terrain-local position for the sim (used by snap_to_terrain)
-    position: xy,
-    // GPS coordinates derived from terrain origin + offset from centre
-    lat: terrain_config.lat  + dy / meters_per_deg_lat,
-    lon: terrain_config.lon  + dx / meters_per_deg_lon,
-    alt: terrain_config.origin_alt + xy[2],
+  }
+  + drone_pose(i)
+  + {
     // Per-drone PX4 log ZMQ port used by the LogPublisher
     px4_log_zmq_port: base_log_port + i,
     px4_mavlink_backend: {
@@ -342,28 +508,7 @@ local drone(i) =
     // Spotlight – only present when the block is included.
     // Controlled via a separate UDP command port on the backend
     // (15540 + vehicle_id).  Send MAV_CMD_DO_SET_SERVO from any script.
-    [if i == 1 then 'light']: {
-      servo_channel: 9,        // param1 of DO_SET_SERVO
-      pwm_threshold: 1500,     // PWM >= 1500 → ON
-      // HIL_ACTUATOR_CONTROLS index for the PX4-in-the-loop path.
-      // HIL_ACTUATOR_CONTROLS index (controls[5] == PWM_MAIN_FUNC6).
-      light_actuator_index: 5,
-      light_actuator_threshold: 0.5,
-      // Rect light (searchlight style)
-      intensity: 600000.0,
-      exposure: 0.0,
-      width: 5.0,
-      height: 5.0,
-      enable_color_temperature: true,
-      color_temperature: 6500.0,
-      color: [1.0, 0.98, 0.95],
-      offset: [0.0, 0.0, 0.2], // raised by ~1m (clamped below body)
-      // Visible beam mesh (optional). Turn off to rely on haze only.
-      beam_enabled: false,
-      beam_length: 4.0,
-      beam_radius: 0.25,
-      beam_opacity: 0.22,
-    },
+    [if i == 1 then 'light']: searchlight,
     sensors: {
       publish_mode: default_publish_mode,
       zmq_base_port: base_port,
@@ -372,20 +517,28 @@ local drone(i) =
   };
 
 local people(i) = {
+  local gps = gps_item(people_gps, i),
+  local targets = if std.length(people_targets_gps) >= i then people_targets_gps[i - 1] else null,
   stage_prefix: "Person_" + std.toString(i),
   character_name: "male_adult_police_04",
-  init_pos: glade_pos(i, 0.1, [cx + i * 0.001 * aoi_min, cy + 0.001 * aoi_min]),
-  targets: rect_targets(glade_rect_origin(i, people_rect_w, people_rect_h, [cx + i * 0.001 * aoi_min, cy + 0.001 * aoi_min]), people_rect_w, people_rect_h, 0.1),
+  lat: gps.lat,
+  lon: gps.lon,
+  alt: gps.alt,
+  targets_gps: targets,
   loop: false,
   speed: 1.0,
 };
 
 local carter(i) = {
+  local gps = gps_item(carter_gps, i),
+  local targets = if std.length(carter_targets_gps) >= i then carter_targets_gps[i - 1] else null,
   stage_prefix: "Carter_" + std.toString(i),
-  init_pos: carter_pos(i),
+  lat: gps.lat,
+  lon: gps.lon,
+  alt: gps.alt,
   init_yaw: 0.0,
   usd_path: null,
-  targets: rect_targets(glade_rect_origin(i + num_people, carter_rect_w, carter_rect_h, [cx + i * 0.002 * aoi_min, cy + 0.003 * aoi_min]), carter_rect_w, carter_rect_h, 0.0),
+  targets_gps: targets,
   loop: false,
   speed: 1.0,
 };
@@ -417,8 +570,8 @@ local forest () = {
   instancer_path: "Instancer",
 
 
-  glades: glades,
-  ponds: ponds,
+  glades_gps: glades_gps,
+  ponds_gps: ponds_gps,
 
   glade_grass_ring_width_m: 1.5,
   glade_grass_density_per_m2: 0.4,

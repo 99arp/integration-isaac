@@ -235,4 +235,3 @@ class Extension(omni.ext.IExt):
             
         except Exception as e:
             carb.log_error(f"Error during extension shutdown: {e}")
-

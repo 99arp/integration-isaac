@@ -121,7 +121,8 @@ class Spawner:
 
     async def spawn_forest(self, forest_config):
         warn("Spawning forest")
-        forest_config = forest_config_from_dict(forest_config)
+        geo_converter = self._build_geo_converter()
+        forest_config = forest_config_from_dict(forest_config, geo_converter=geo_converter)
         forest = Forest(forest_config=forest_config)
 
     async def _on_play_async(self) -> None:
@@ -133,7 +134,6 @@ class Spawner:
             self._set_global_gps_origin()
             self._clear_spawned_agents()
             await self._spawn_scene_objects(used_cache)
-            self._save_scene_cache_if_needed(used_cache)
 
         except Exception as e:
             warn(f"Spawner PLAY failed: {e}")
@@ -208,10 +208,14 @@ class Spawner:
         await self.pegasus_interface.world.reset_async()
         await omni.kit.app.get_app().next_update_async()
 
+        # Save cache BEFORE spawning agents so drones/people/carters
+        # are not persisted in the cached USD.
+        self._save_scene_cache_if_needed(used_cache)
+
         await self.spawn_drones()
         self._ctx = self._build_ctx()
-        # await self.spawn_people()
-        # await self.spawn_carters()
+        await self.spawn_people()
+        await self.spawn_carters()
 
     async def _load_scene_with_cache(self) -> bool:
         used_cache = False
@@ -253,6 +257,17 @@ class Spawner:
                 pass
 
     def _build_ctx(self):
+        geo_converter = self._build_geo_converter()
+
+        return SpawnContext(
+            pegasus_interface=self.pegasus_interface,
+            terrain_config=self._terrain_config,
+            warn=warn,
+            info=info,
+            geo_converter=geo_converter,
+        )
+
+    def _build_geo_converter(self):
         geo_converter = None
         try:
             tc = self._terrain_config
@@ -263,6 +278,7 @@ class Spawner:
                 origin_lon=float(tc["lon"]),
                 origin_alt=float(tc.get("origin_alt", 0.0)),
                 yaw_deg=float(tc.get("yaw_deg", 0.0)),
+                use_utm=bool(tc.get("use_utm", True)),
             )
             geo_converter = TerrainGeoConverter(
                 stage=stage,
@@ -276,15 +292,12 @@ class Spawner:
                     0.0,
                 ),
             )
+            if geo_converter.utm_error:
+                warn(f"[Spawner] GeoRef UTM unavailable; falling back to spherical: {geo_converter.utm_error}")
+            elif geo_converter.uses_utm and geo_converter.utm_epsg:
+                info(f"[Spawner] GeoRef using {geo_converter.utm_epsg}")
             info(f"[Spawner] GeoRef origin: ({geo_cfg.origin_lat}, {geo_cfg.origin_lon})")
         except Exception as e:
             warn(f"[Spawner] Failed to build TerrainGeoConverter: {e}")
-
-        return SpawnContext(
-            pegasus_interface=self.pegasus_interface,
-            terrain_config=self._terrain_config,
-            warn=warn,
-            info=info,
-            geo_converter=geo_converter,
-        )
+        return geo_converter
         

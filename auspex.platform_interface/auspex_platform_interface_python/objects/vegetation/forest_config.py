@@ -1,7 +1,8 @@
 import _jsonnet
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
 import json
+import math
+from typing import Any, List, Optional, Tuple
 @dataclass(frozen=True)
 class Glade:
     center_xy_m: Tuple[float, float]   # stage units (treated as meters)
@@ -98,19 +99,72 @@ class ForestConfig:
     debris_scale_multiplier: float = 1.0
 
 
-def forest_config_from_dict(d: dict) -> ForestConfig:
+def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
     if d.get("type") != "forest":
         raise ValueError(f"Expected type='forest', got {d.get('type')}")
+
+    def _require_finite(value: Any, label: str) -> float:
+        try:
+            f = float(value)
+        except Exception as exc:
+            raise ValueError(f"[ForestConfig] {label} must be numeric, got {value!r}") from exc
+        if not math.isfinite(f):
+            raise ValueError(f"[ForestConfig] {label} must be finite, got {f!r}")
+        return f
+
+    def _gps_entry_to_local(entry: dict) -> tuple[tuple[float, float], float]:
+        if "lat" in entry and "lon" in entry:
+            lat = _require_finite(entry["lat"], "glade/pond lat")
+            lon = _require_finite(entry["lon"], "glade/pond lon")
+        elif "center" in entry:
+            center = entry["center"] or {}
+            lat = _require_finite(center["lat"], "glade/pond center.lat")
+            lon = _require_finite(center["lon"], "glade/pond center.lon")
+        else:
+            raise ValueError("GPS entry missing lat/lon")
+        radius = entry.get("radius_m", entry.get("radius"))
+        if radius is None:
+            raise ValueError("GPS entry missing radius_m")
+        radius = _require_finite(radius, "glade/pond radius_m")
+        if geo_converter is None:
+            raise ValueError("geo_converter required for GPS glades/ponds")
+        p = geo_converter.gps_to_terrain(lat, lon, 0.0)
+        try:
+            x = float(p[0])
+            y = float(p[1])
+        except Exception as exc:
+            raise ValueError(f"[ForestConfig] gps_to_terrain returned invalid data: {p!r}") from exc
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError(
+                "[ForestConfig] gps_to_terrain produced non-finite coordinates: "
+                f"({x!r}, {y!r})"
+            )
+        return (x, y), radius
+
+    glades_in = d.get("glades", [])
+    ponds_in = d.get("ponds", [])
+
+    if (not glades_in) and d.get("glades_gps"):
+        glades_in = []
+        for g in d.get("glades_gps", []):
+            center_xy, radius = _gps_entry_to_local(g)
+            glades_in.append({"center": center_xy, "radius": radius})
+
+    if (not ponds_in) and d.get("ponds_gps"):
+        ponds_in = []
+        for p in d.get("ponds_gps", []):
+            center_xy, radius = _gps_entry_to_local(p)
+            ponds_in.append({"center": center_xy, "radius": radius})
 
     glades = tuple(
         Glade(center_xy_m=(float(g["center"][0]), float(g["center"][1])),
               radius_m=float(g["radius"]))
-        for g in d.get("glades", [])
+        for g in glades_in
     )
     ponds = tuple(
         Pond(center_xy_m=(float(p["center"][0]), float(p["center"][1])),
              radius_m=float(p["radius"]))
-        for p in d.get("ponds", [])
+        for p in ponds_in
     )
 
     jitter = d.get("canopy_jitter_range_m", [0.85, 1.15])
