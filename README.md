@@ -97,3 +97,22 @@ print("\nDone.")
 
 
 ```
+
+
+We need following libraries:
+
+```
+PIL
+_jsonnet
+geometry_msgs
+geopandas
+imageio
+logmux
+osmnx
+pymavlink
+pyproj
+rasterio
+shapely
+
+
+```
