@@ -109,15 +109,15 @@ class DroneLight:
         # Core light attributes
         rect_light.CreateWidthAttr(float(self._width))
         rect_light.CreateHeightAttr(float(self._height))
-        # *** Start ON so we can see it immediately for debugging ***
-        rect_light.CreateIntensityAttr(self._intensity)
+        # Start OFF by default; intensity will be set when enabled.
+        rect_light.CreateIntensityAttr(0.0)
         rect_light.CreateExposureAttr(self._exposure)
         rect_light.CreateColorAttr(Gf.Vec3f(*self._color))
         rect_light.CreateEnableColorTemperatureAttr(bool(self._enable_color_temperature))
         rect_light.CreateColorTemperatureAttr(float(self._color_temperature))
 
         self._light_prim = rect_light
-        self._on = True  # starts ON for debugging
+        self._on = False
 
         if self._beam_enabled:
             beam_path = f"{parent_path}/DroneLightBeam"
@@ -161,8 +161,11 @@ class DroneLight:
             self._beam_prim = beam_prim
             self._beam_material = material
 
+        # Ensure the light (and optional beam) start OFF.
+        self.set(False)
+
         carb.log_warn(
-            f"[DroneLight] Created rect light at {light_path} (ON for debug) | "
+            f"[DroneLight] Created rect light at {light_path} (OFF) | "
             f"intensity={self._intensity} exposure={self._exposure} "
             f"size=({self._width} x {self._height}) "
             f"ct={self._color_temperature}K "

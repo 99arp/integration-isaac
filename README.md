@@ -59,3 +59,41 @@ Isaac Sim extension bundle for the AUSPEX Platform Interface. It spawns PX4 mult
 
 # TODOS
 1. A follow me camera for a drone. 
+
+# Test light_side
+
+```
+
+Usage:
+    python test_light_side.py on
+    python test_light_side.py off
+
+import sys
+import time
+from pymavlink import mavutil
+
+# ── Parse argument ───────────────────────────────────────────────
+if len(sys.argv) != 2 or sys.argv[1].lower() not in ("on", "off"):
+    print(f"Usage: {sys.argv[0]} <on|off>")
+    sys.exit(1)
+
+action = sys.argv[1].lower()
+pwm_value = 2000 if action == "on" else 1000
+
+# ── Sideband test (PX4 NOT in the loop) ──────────────────────────
+# Talks directly to our backend's UDP port, no arming needed.
+SIDEBAND_PORT = 15541          # 15540 + vehicle_id (1)
+
+print(f"Connecting to sideband port {SIDEBAND_PORT} …")
+conn = mavutil.mavlink_connection(f"udpout:localhost:{SIDEBAND_PORT}")
+
+print(f"Sending LIGHT {action.upper()}  (servo ch9, PWM {pwm_value}) …")
+conn.mav.command_long_send(0, 0, 183, 0,  9, pwm_value,  0, 0, 0, 0, 0)
+print(f"→ Check Isaac Sim console for: [AuspexPX4Backend] Sideband light … → {action.upper()}")
+print(f"→ And: [DroneLight] … → {action.upper()}")
+time.sleep(3)
+
+print("\nDone.")
+
+
+```
