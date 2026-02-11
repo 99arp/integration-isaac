@@ -58,117 +58,6 @@ class Spawner:
         # Log viewer subprocess management
         self._log_viewer = LogViewer(self._drone_configs, warn, info)
 
-    async def _ensure_pegasus_ready(self) -> None:
-        if self._pegasus_ready:
-            return
-
-        # Pegasus requires its world/simulation context to be initialized before
-        # vehicles are created (otherwise world/stage can be None).
-        if getattr(self.pegasus_interface, "world", None) is not None and not hasattr(self.pegasus_interface.world, "_scene"):
-            warn("[Spawner] World missing _scene; clearing World singleton before init")
-            World.clear_instance()
-
-        # Override the default Pegasus physics_dt (1/250) with our configured rate.
-        physics_hz = float(self.config.get("physics_hz", 60))
-        physics_dt = 1.0 / physics_hz
-        rendering_dt = 1.0 / 60.0  # rendering stays at 60 FPS (display rate)
-        self.pegasus_interface.set_world_settings(
-            physics_dt=physics_dt,
-            rendering_dt=rendering_dt,
-        )
-        info(f"[Spawner] Pegasus world settings: physics_dt={physics_dt:.6f} ({physics_hz} Hz)")
-
-        self.pegasus_interface.initialize_world()
-        if not hasattr(self.pegasus_interface.world, "_scene"):
-            warn("[Spawner] World still missing _scene after init; retrying")
-            World.clear_instance()
-            self.pegasus_interface.initialize_world()
-        await self.pegasus_interface.world.initialize_simulation_context_async()
-        self._pegasus_ready = True
-
-    async def _on_play_async(self) -> None:
-        try:
-            # Wait until the USD stage is actually available.
-            app = omni.kit.app.get_app()
-            for _ in range(20):
-                stage = omni.usd.get_context().get_stage()
-                if stage and stage.GetRootLayer():
-                    break
-                await app.next_update_async()
-            else:
-                warn("[Spawner] Stage not ready after 20 frames; proceeding anyway")
-
-            # Apply physics timestep to the PhysX scene (matches Pegasus world physics_dt)
-            physics_hz = float(self.config.get("physics_hz", 60))
-            setup_physics(hz=physics_hz)
-            #self._default_scene_manager.load_gps_scene(self._terrain_config)
-            # ensure_terrain_collider()
-            #self._log_viewer.start()
-            used_cache = await self._load_scene_with_cache()
-            await self._ensure_pegasus_ready()
-            # Set the Pegasus global GPS origin so all vehicles and GPS sensors
-            # reference the terrain's lat/lon as (0,0,0).
-            try:
-                tc = self._terrain_config
-                self.pegasus_interface.set_global_coordinates(
-                    latitude=float(tc["lat"]),
-                    longitude=float(tc["lon"]),
-                    altitude=float(tc.get("origin_alt", 0.0)),
-                )
-                info(f"[Spawner] Pegasus GPS origin set to ({tc['lat']}, {tc['lon']})")
-            except Exception as e:
-                warn(f"[Spawner] Failed to set Pegasus GPS origin: {e}")
-            self._clear_spawned_agents()
-            if not used_cache:
-                await self.spawn_forest(self._forest_config)
-            terrain_path = self._terrain_config.get("terrain_path", "/World/Terrain")
-            try:
-                ensure_terrain_collider(terrain_path=terrain_path)
-            except Exception as e:
-                warn(f"[Spawner] terrain collider setup failed: {e}")
-            await omni.kit.app.get_app().next_update_async()
-            # cook colliders 
-            await self.pegasus_interface.world.reset_async()
-            await omni.kit.app.get_app().next_update_async() 
-
-            self._save_scene_cache_if_needed(used_cache)
-            
-            await self.spawn_drones()
-            self._ctx = self._build_ctx()
-            await self.spawn_people()
-            await self.spawn_carters()
-
-
-        except Exception as e:
-            warn(f"Spawner PLAY failed: {e}")
-
-    async def _load_scene_with_cache(self) -> bool:
-        used_cache = False
-        if self._scene_cache.enabled and not self._force_rebuild and self._scene_cache.exists():
-            try:
-                info(f"[Spawner] Loading cached scene: {self._scene_cache.usd_path}")
-                self._default_scene_manager.load_cached_scene(str(self._scene_cache.usd_path))
-                used_cache = True
-            except Exception as e:
-                warn(f"[Spawner] Failed to load cached scene: {e}")
-        if not used_cache:
-            self._default_scene_manager.load_gps_scene(config=self._terrain_config)
-            self._force_rebuild = False
-        await omni.kit.app.get_app().next_update_async()
-        return used_cache
-
-    def _save_scene_cache_if_needed(self, used_cache: bool) -> None:
-        if used_cache or not self._scene_cache.enabled:
-            return
-        try:
-            self._scene_cache.ensure_dir()
-            self._default_scene_manager.save_stage_flattened(
-                str(self._scene_cache.usd_path)
-            )
-            info(f"[Spawner] Saved scene cache: {self._scene_cache.usd_path}")
-        except Exception as e:
-            warn(f"[Spawner] Scene cache save failed: {e}")
-
     def on_play(self):
         if self._spawn_started and not (self._spawn_task and self._spawn_task.done()):
             return
@@ -196,18 +85,6 @@ class Spawner:
 
         self.pegasus_interface.world.clear_all_callbacks()
         self._default_scene_manager.cleanup()
-
-    def _clear_spawned_agents(self) -> None:
-        ctx = self._ctx or self._build_ctx()
-        for spawner in (self._people_spawner, self._carter_spawner, self._drone_spawner):
-            try:
-                spawner.clear_stale_prims()
-            except Exception:
-                pass
-            try:
-                spawner.clear(ctx)
-            except Exception:
-                pass
 
     def clear_scene_cache(self) -> int:
         removed = 0
@@ -246,6 +123,134 @@ class Spawner:
         warn("Spawning forest")
         forest_config = forest_config_from_dict(forest_config)
         forest = Forest(forest_config=forest_config)
+
+    async def _on_play_async(self) -> None:
+        try:
+            await self._wait_for_stage_ready()
+            self._apply_physics_settings()
+            used_cache = await self._load_scene_with_cache()
+            await self._ensure_pegasus_ready()
+            self._set_global_gps_origin()
+            self._clear_spawned_agents()
+            await self._spawn_scene_objects(used_cache)
+            self._save_scene_cache_if_needed(used_cache)
+
+        except Exception as e:
+            warn(f"Spawner PLAY failed: {e}")
+
+    async def _ensure_pegasus_ready(self) -> None:
+        if self._pegasus_ready:
+            return
+
+        # Pegasus requires its world/simulation context to be initialized before
+        # vehicles are created (otherwise world/stage can be None).
+        if getattr(self.pegasus_interface, "world", None) is not None and not hasattr(self.pegasus_interface.world, "_scene"):
+            warn("[Spawner] World missing _scene; clearing World singleton before init")
+            World.clear_instance()
+
+        # Override the default Pegasus physics_dt (1/250) with our configured rate.
+        physics_hz = float(self.config.get("physics_hz", 60))
+        physics_dt = 1.0 / physics_hz
+        rendering_dt = 1.0 / 60.0  # rendering stays at 60 FPS (display rate)
+        self.pegasus_interface.set_world_settings(
+            physics_dt=physics_dt,
+            rendering_dt=rendering_dt,
+        )
+        info(f"[Spawner] Pegasus world settings: physics_dt={physics_dt:.6f} ({physics_hz} Hz)")
+
+        self.pegasus_interface.initialize_world()
+        if not hasattr(self.pegasus_interface.world, "_scene"):
+            warn("[Spawner] World still missing _scene after init; retrying")
+            World.clear_instance()
+            self.pegasus_interface.initialize_world()
+        await self.pegasus_interface.world.initialize_simulation_context_async()
+        self._pegasus_ready = True
+
+    async def _wait_for_stage_ready(self) -> None:
+        # Wait until the USD stage is actually available.
+        app = omni.kit.app.get_app()
+        for _ in range(20):
+            stage = omni.usd.get_context().get_stage()
+            if stage and stage.GetRootLayer():
+                return
+            await app.next_update_async()
+        warn("[Spawner] Stage not ready after 20 frames; proceeding anyway")
+
+    def _apply_physics_settings(self) -> None:
+        # Apply physics timestep to the PhysX scene (matches Pegasus world physics_dt)
+        physics_hz = float(self.config.get("physics_hz", 60))
+        setup_physics(hz=physics_hz)
+
+    def _set_global_gps_origin(self) -> None:
+        # Set the Pegasus global GPS origin so all vehicles and GPS sensors
+        # reference the terrain's lat/lon as (0,0,0).
+        try:
+            tc = self._terrain_config
+            self.pegasus_interface.set_global_coordinates(
+                latitude=float(tc["lat"]),
+                longitude=float(tc["lon"]),
+                altitude=float(tc.get("origin_alt", 0.0)),
+            )
+            info(f"[Spawner] Pegasus GPS origin set to ({tc['lat']}, {tc['lon']})")
+        except Exception as e:
+            warn(f"[Spawner] Failed to set Pegasus GPS origin: {e}")
+
+    async def _spawn_scene_objects(self, used_cache: bool) -> None:
+        if not used_cache:
+            await self.spawn_forest(self._forest_config)
+        terrain_path = self._terrain_config.get("terrain_path", "/World/Terrain")
+        try:
+            ensure_terrain_collider(terrain_path=terrain_path)
+        except Exception as e:
+            warn(f"[Spawner] terrain collider setup failed: {e}")
+        await omni.kit.app.get_app().next_update_async()
+        # cook colliders
+        await self.pegasus_interface.world.reset_async()
+        await omni.kit.app.get_app().next_update_async()
+
+        await self.spawn_drones()
+        self._ctx = self._build_ctx()
+        await self.spawn_people()
+        await self.spawn_carters()
+
+    async def _load_scene_with_cache(self) -> bool:
+        used_cache = False
+        if self._scene_cache.enabled and not self._force_rebuild and self._scene_cache.exists():
+            try:
+                info(f"[Spawner] Loading cached scene: {self._scene_cache.usd_path}")
+                self._default_scene_manager.load_cached_scene(str(self._scene_cache.usd_path))
+                used_cache = True
+            except Exception as e:
+                warn(f"[Spawner] Failed to load cached scene: {e}")
+        if not used_cache:
+            self._default_scene_manager.load_gps_scene(config=self._terrain_config)
+            self._force_rebuild = False
+        await omni.kit.app.get_app().next_update_async()
+        return used_cache
+
+    def _save_scene_cache_if_needed(self, used_cache: bool) -> None:
+        if used_cache or not self._scene_cache.enabled:
+            return
+        try:
+            self._scene_cache.ensure_dir()
+            self._default_scene_manager.save_stage_flattened(
+                str(self._scene_cache.usd_path)
+            )
+            info(f"[Spawner] Saved scene cache: {self._scene_cache.usd_path}")
+        except Exception as e:
+            warn(f"[Spawner] Scene cache save failed: {e}")
+
+    def _clear_spawned_agents(self) -> None:
+        ctx = self._ctx or self._build_ctx()
+        for spawner in (self._people_spawner, self._carter_spawner, self._drone_spawner):
+            try:
+                spawner.clear_stale_prims()
+            except Exception:
+                pass
+            try:
+                spawner.clear(ctx)
+            except Exception:
+                pass
 
     def _build_ctx(self):
         geo_converter = None
