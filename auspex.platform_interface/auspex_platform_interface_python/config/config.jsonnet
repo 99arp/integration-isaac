@@ -185,11 +185,16 @@ local terrain_config = {
   use_utm: true,       // use UTM for GPS <-> terrain conversion
   use_gps_positions: use_gps_positions,
   pixel_size_m: 1.0,
+  // Revert AOI size and add edge falloff to hide boundary artifacts.
   aoi_length_m: 1000,
   aoi_width_m: 1000,
   river_width_m: 10.0,
   carve_depth_m: 5.0,
   bank_softness_m: 10.0,
+  // Edge falloff: smoothly blend terrain down to min elevation near edges.
+  edge_falloff_m: 20.0,
+  edge_falloff_power: 1.6,
+  // edge_falloff_elevation_m: 0.0, // optional override (defaults to min elevation)
   dem_type: "COP30",
   ot_api_key: "68cf219537c227f22ffb6b94b9ba34f4",
   temp_output_dir: cache_root,
@@ -323,51 +328,53 @@ local ponds_gps = [
   { lat: origin_lat + 0.00020, lon: origin_lon + 0.00020, radius_m: 3.0 },
 ];
 
-// Rectangular search areas (GPS). Use either center+length/width or center+corners.
+// Rectangular search areas (GPS). These create visible "patch" rectangles on the terrain.
+// How to create a patch:
+// 1) Add an entry to search_areas_gps (GPS) or search_areas (local meters).
+// 2) For GPS, provide either:
+//    - center + length_m/width_m, or
+//    - center + corners (4 points).
+// 3) Set visible: true to show the patch. (Rendered by Forest in make_projected_rectangle_patches.)
+// Assumes origin_lat, origin_lon, origin_alt are defined above.
+local deg2rad(x) = x * std.pi / 180.0;
+
+// Rough meters->degrees conversions.
+// Lat is ~constant; Lon depends on latitude via cos(lat).
+local m2degLat(m) = m / 111320.0;
+local m2degLon(m, lat_deg) = m / (111320.0 * std.cos(deg2rad(lat_deg)));
+
+local alt = origin_alt + 25.0;
+
+// TUNE THESE:
+// To change rectangle size, update size_w_m/size_h_m (meters).
+local spacing_x_m = 250.0;   // east/west distance between origin and each area center (meters)
+local spacing_y_m = 250.0;   // north/south distance between origin and each area center (meters)
+local size_w_m  = 50.0;    // rectangle width (meters)
+local size_h_m  = 50.0;    // rectangle height (meters)
+
+// Convert to degrees at your origin latitude
+local dlat = m2degLat(spacing_y_m);
+local dlon = m2degLon(spacing_x_m, origin_lat);
+
+local hlat = m2degLat(size_h_m / 2.0);
+local hlon = m2degLon(size_w_m / 2.0, origin_lat);
+
+local area(clat, clon) = {
+  center: { lat: clat, lon: clon, alt: alt },
+  corners: [
+    { lat: clat - hlat, lon: clon - hlon, alt: alt },
+    { lat: clat - hlat, lon: clon + hlon, alt: alt },
+    { lat: clat + hlat, lon: clon + hlon, alt: alt },
+    { lat: clat + hlat, lon: clon - hlon, alt: alt },
+  ],
+  visible: true,
+};
+
 local search_areas_gps = [
-  {
-    center: { lat: origin_lat + 0.0012, lon: origin_lon + 0.0006, alt: origin_alt + 25.0 },
-    corners: [
-      { lat: origin_lat + 0.0010, lon: origin_lon + 0.0004, alt: origin_alt + 25.0 },
-      { lat: origin_lat + 0.0010, lon: origin_lon + 0.0008, alt: origin_alt + 25.0 },
-      { lat: origin_lat + 0.0014, lon: origin_lon + 0.0008, alt: origin_alt + 25.0 },
-      { lat: origin_lat + 0.0014, lon: origin_lon + 0.0004, alt: origin_alt + 25.0 },
-    ],
-    visible: true,
-  },
-  {
-    center: { lat: origin_lat + 0.0016, lon: origin_lon + 0.0002, alt: origin_alt + 25.0 },
-    corners: [
-      { lat: origin_lat + 0.0015, lon: origin_lon + 0.00005, alt: origin_alt + 25.0 },
-      { lat: origin_lat + 0.0030, lon: origin_lon + 0.00035, alt: origin_alt + 25.0 },
-      { lat: origin_lat + 0.0034, lon: origin_lon + 0.00035, alt: origin_alt + 25.0 },
-      { lat: origin_lat + 0.0034, lon: origin_lon + 0.00005, alt: origin_alt + 25.0 },
-    ],
-    visible: true,
-  },
-  {
-    center: { lat: origin_lat + 0.0036, lon: origin_lon + 0.0002, alt: origin_alt + 25.0 },
-    corners: [
-      { lat: origin_lat + 0.0035, lon: origin_lon + 0.00005, alt: origin_alt + 25.0 },
-      { lat: origin_lat + 0.0035, lon: origin_lon + 0.00035, alt: origin_alt + 25.0 },
-      { lat: origin_lat + 0.0037, lon: origin_lon + 0.00035, alt: origin_alt + 25.0 },
-      { lat: origin_lat + 0.0037, lon: origin_lon + 0.00005, alt: origin_alt + 25.0 },
-    ],
-    visible: true,
-  },
-
-   {
-    center: { lat: origin_lat + 0.0032, lon: origin_lon + 0.0002, alt: origin_alt + 25.0 },
-    corners: [
-      { lat: origin_lat + 0.0030, lon: origin_lon + 0.00005, alt: origin_alt + 25.0 },
-      { lat: origin_lat + 0.0030, lon: origin_lon + 0.00035, alt: origin_alt + 25.0 },
-      { lat: origin_lat + 0.0034, lon: origin_lon + 0.00035, alt: origin_alt + 25.0 },
-      { lat: origin_lat + 0.0034, lon: origin_lon + 0.00005, alt: origin_alt + 25.0 },
-    ],
-    visible: true,
-  },
-
-
+  area(origin_lat + dlat, origin_lon + dlon), // NE
+  area(origin_lat + dlat, origin_lon - dlon), // NW
+  area(origin_lat - dlat, origin_lon + dlon), // SE
+  area(origin_lat - dlat, origin_lon - dlon), // SW
 ];
 
 // GPS-only: keep local lists empty so fallback logic can still run if needed.

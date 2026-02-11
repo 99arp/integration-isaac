@@ -1,0 +1,780 @@
+{
+   "camera_defaults": {
+      "capture_settings": [
+         {
+            "auto_exposure_bias": 0,
+            "auto_exposure_max_brightness": 0.64000000000000001,
+            "auto_exposure_min_brightness": 0.029999999999999999,
+            "auto_exposure_speed": 100,
+            "fov_degrees": 60,
+            "height": 480,
+            "image_type": 0,
+            "motion_blur_amount": 0,
+            "name": "rgb",
+            "ortho_width": 5.1200000000000001,
+            "projection_mode": "",
+            "target_gamma": 1.3,
+            "width": 620
+         }
+      ]
+   },
+   "default_scene.distant_light": {
+      "angle": 0.53000000000000003,
+      "color": [
+         1,
+         0.92000000000000004,
+         0.81999999999999995
+      ],
+      "color_temperature": 5500,
+      "diffuse": 1,
+      "disable_fog_interaction": false,
+      "enable_color_temperature": true,
+      "exposure": 10,
+      "intensity": 1,
+      "normalize": false,
+      "path": "/World/Lights/Sun",
+      "rotate_xyz_deg": [
+         -55,
+         30,
+         0
+      ],
+      "scale": [
+         1,
+         1,
+         1
+      ],
+      "specular": 1,
+      "translate": [
+         0,
+         0,
+         0
+      ],
+      "visible_in_primary_ray": true
+   },
+   "default_scene.dome_light": {
+      "color": [
+         1,
+         1,
+         1
+      ],
+      "enabled": false,
+      "exposure": 0,
+      "intensity": 3000,
+      "path": "/World/Lights/Dome",
+      "texture_file": null
+   },
+   "default_scene.sky": {
+      "cloud_coverage": 0.5,
+      "cumulus_enabled": true,
+      "current_date": "2025-01-20",
+      "current_time_h": 15,
+      "disable_env_sun_light": true,
+      "enabled": true,
+      "haze": 0.59999999999999998,
+      "latitude": 5.165,
+      "longitude": 102.84,
+      "north_orientation_deg": 0,
+      "sky_url": "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Skies/Dynamic/CloudySky.usd",
+      "stop_sunstudy": true,
+      "tame_dome_exposure": -1.5,
+      "tame_dome_intensity": 0.34999999999999998
+   },
+   "objects": {
+      "carters": [
+         {
+            "alt": 0,
+            "init_yaw": 0,
+            "lat": 47.836331999999999,
+            "lon": 11.614329999999999,
+            "loop": false,
+            "speed": 1,
+            "stage_prefix": "Carter_1",
+            "targets_gps": [
+               {
+                  "alt": 0,
+                  "lat": 47.836331999999999,
+                  "lon": 11.614329999999999
+               },
+               {
+                  "alt": 0,
+                  "lat": 47.836341999999995,
+                  "lon": 11.61434
+               },
+               {
+                  "alt": 0,
+                  "lat": 47.836331999999999,
+                  "lon": 11.61435
+               },
+               {
+                  "alt": 0,
+                  "lat": 47.836321999999996,
+                  "lon": 11.61434
+               }
+            ],
+            "usd_path": null
+         },
+         {
+            "alt": 0,
+            "init_yaw": 0,
+            "lat": 47.836351999999998,
+            "lon": 11.61434,
+            "loop": false,
+            "speed": 1,
+            "stage_prefix": "Carter_2",
+            "targets_gps": null,
+            "usd_path": null
+         }
+      ],
+      "drones": [
+         {
+            "alt": 1,
+            "camera_defaults": {
+               "FPS": 10,
+               "Height": 480,
+               "Width": 640
+            },
+            "lat": 47.836312,
+            "light": {
+               "beam_enabled": false,
+               "beam_length": 4,
+               "beam_opacity": 0.22,
+               "beam_radius": 0.25,
+               "color": [
+                  1,
+                  0.97999999999999998,
+                  0.94999999999999996
+               ],
+               "color_temperature": 6500,
+               "enable_color_temperature": true,
+               "exposure": 0,
+               "height": 5,
+               "intensity": 600000,
+               "light_actuator_index": 5,
+               "light_actuator_threshold": 0.5,
+               "offset": [
+                  0,
+                  0,
+                  0.20000000000000001
+               ],
+               "pwm_threshold": 1500,
+               "servo_channel": 9,
+               "width": 5
+            },
+            "lon": 11.61436,
+            "name": "Drone_1",
+            "px4_log_zmq_port": 6001,
+            "px4_mavlink_backend": {
+               "enable_lockstep": false,
+               "input_offset": [
+                  0,
+                  0,
+                  0,
+                  0
+               ],
+               "input_scaling": [
+                  1000,
+                  1000,
+                  1000,
+                  1000
+               ],
+               "num_rotors": 4,
+               "px4_autolaunch": true,
+               "px4_dir": "/home/qnc/PX4-Autopilot",
+               "update_rate": 60,
+               "vehicle_id": 1,
+               "zero_position_armed": [
+                  100,
+                  100,
+                  100,
+                  100
+               ]
+            },
+            "sensors": {
+               "cameras": [
+                  {
+                     "Drone_1_followCamera": {
+                        "Pitch": -10,
+                        "Roll": 0,
+                        "X": -2,
+                        "Y": 0,
+                        "Yaw": 0,
+                        "Z": -0.5,
+                        "fov": 90,
+                        "name": "Drone_1_followCamera",
+                        "publish_rate": 30,
+                        "publisher": "both",
+                        "resolution": [
+                           640,
+                           480
+                        ],
+                        "ros2_topic": "/drone_1/follow_camera/image_raw",
+                        "type": "camera",
+                        "zmq_port": 5555
+                     }
+                  },
+                  {
+                     "Drone_1_stereoDepth": {
+                        "Pitch": 0,
+                        "Roll": 0,
+                        "X": 0.14999999999999999,
+                        "Y": 0,
+                        "Yaw": 0,
+                        "Z": 0,
+                        "baseline_mm": 55,
+                        "fov": 90,
+                        "name": "Drone_1_stereoDepth",
+                        "publish_rate": 30,
+                        "publisher": "ros",
+                        "resolution": [
+                           640,
+                           480
+                        ],
+                        "ros2_topic_depth": "/drone_1/stereo_depth/depth",
+                        "ros2_topic_rgb": "/drone_1/stereo_depth/rgb",
+                        "type": "stereo_depth"
+                     }
+                  }
+               ],
+               "publish_mode": "both",
+               "zmq_base_port": 5555
+            }
+         },
+         {
+            "alt": 1,
+            "camera_defaults": {
+               "FPS": 10,
+               "Height": 480,
+               "Width": 640
+            },
+            "lat": 47.836362000000001,
+            "lon": 11.614409999999999,
+            "name": "Drone_2",
+            "px4_log_zmq_port": 6002,
+            "px4_mavlink_backend": {
+               "enable_lockstep": false,
+               "input_offset": [
+                  0,
+                  0,
+                  0,
+                  0
+               ],
+               "input_scaling": [
+                  1000,
+                  1000,
+                  1000,
+                  1000
+               ],
+               "num_rotors": 4,
+               "px4_autolaunch": true,
+               "px4_dir": "/home/qnc/PX4-Autopilot",
+               "update_rate": 60,
+               "vehicle_id": 2,
+               "zero_position_armed": [
+                  100,
+                  100,
+                  100,
+                  100
+               ]
+            },
+            "sensors": {
+               "cameras": [
+                  {
+                     "Drone_2_followCamera": {
+                        "Pitch": -10,
+                        "Roll": 0,
+                        "X": -2,
+                        "Y": 0,
+                        "Yaw": 0,
+                        "Z": -0.5,
+                        "fov": 90,
+                        "name": "Drone_2_followCamera",
+                        "publish_rate": 30,
+                        "publisher": "both",
+                        "resolution": [
+                           640,
+                           480
+                        ],
+                        "ros2_topic": "/drone_2/follow_camera/image_raw",
+                        "type": "camera",
+                        "zmq_port": 5558
+                     }
+                  },
+                  {
+                     "Drone_2_frontCamera": {
+                        "Pitch": 0,
+                        "Roll": 0,
+                        "X": 0.14999999999999999,
+                        "Y": 0,
+                        "Yaw": 0,
+                        "Z": 0,
+                        "fov": 90,
+                        "name": "Drone_2_frontCamera",
+                        "publish_rate": 30,
+                        "publisher": "both",
+                        "resolution": [
+                           640,
+                           480
+                        ],
+                        "ros2_topic": "/drone_2/front_camera/image_raw",
+                        "type": "camera",
+                        "zmq_port": 5559
+                     }
+                  }
+               ],
+               "publish_mode": "both",
+               "zmq_base_port": 5555
+            }
+         }
+      ],
+      "forest": {
+         "area_size": [
+            20,
+            20
+         ],
+         "canopy_density_per_m2": 0.125,
+         "canopy_height_range_m": [
+            10,
+            30
+         ],
+         "canopy_jitter_range_m": [
+            0.29999999999999999,
+            1.1499999999999999
+         ],
+         "canopy_min_spacing_m": 4,
+         "canopy_random_yaw": false,
+         "debris_cluster_density_per_m2": 0.00059999999999999995,
+         "debris_cluster_radius_m": 2,
+         "debris_cluster_size_range": [
+            3,
+            8
+         ],
+         "debris_instancer_path": "DebrisInstancer",
+         "debris_jitter_range_m": [
+            0.80000000000000004,
+            1.2
+         ],
+         "debris_max_clusters": 500,
+         "debris_max_instances": 3000,
+         "debris_min_spacing_m": 0.25,
+         "debris_models": [ ],
+         "debris_prototype_root": "DebrisPrototypes",
+         "debris_random_yaw": true,
+         "disc_z_offset_m": 0.5,
+         "glade_disc_height_m": 0.029999999999999999,
+         "glade_grass_density_per_m2": 0.40000000000000002,
+         "glade_grass_instancer_path": "GladeGrassInstancer",
+         "glade_grass_jitter_range_m": [
+            0.69999999999999996,
+            1.2
+         ],
+         "glade_grass_max_instances": 5000,
+         "glade_grass_min_spacing_m": 0.40000000000000002,
+         "glade_grass_prototype_root": "GladeGrassPrototypes",
+         "glade_grass_random_yaw": true,
+         "glade_grass_ring_width_m": 1.5,
+         "glade_material_mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+         "glade_material_path": "/World/Looks/GladeMulchWet",
+         "glade_material_sub_id": "Mulch_Wet",
+         "glade_use_discs": false,
+         "glades_gps": [
+            {
+               "lat": 47.836312,
+               "lon": 11.61436,
+               "radius_m": 4
+            },
+            {
+               "lat": 47.836362000000001,
+               "lon": 11.614409999999999,
+               "radius_m": 4
+            }
+         ],
+         "grass_density_per_m2": 0.10000000000000001,
+         "grass_instancer_path": "GrassInstancer",
+         "grass_jitter_range_m": [
+            0.69999999999999996,
+            1.2
+         ],
+         "grass_max_instances": 12000,
+         "grass_min_spacing_m": 0.5,
+         "grass_models": [
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Fountain_Grass_Short.usd",
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Pampas_Grass.usd",
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Switchgrass.usd"
+         ],
+         "grass_prototype_root": "GrassPrototypes",
+         "grass_random_yaw": true,
+         "instancer_path": "Instancer",
+         "max_slope_deg": 30,
+         "oversample_factor": 1.6000000000000001,
+         "pond_disc_height_m": 0.29999999999999999,
+         "pond_grass_density_per_m2": 0.40000000000000002,
+         "pond_grass_instancer_path": "PondGrassInstancer",
+         "pond_grass_jitter_range_m": [
+            0.69999999999999996,
+            1.2
+         ],
+         "pond_grass_max_instances": 5000,
+         "pond_grass_min_spacing_m": 0.40000000000000002,
+         "pond_grass_prototype_root": "PondGrassPrototypes",
+         "pond_grass_random_yaw": true,
+         "pond_grass_ring_count": 10,
+         "pond_grass_ring_width_m": 1.5,
+         "pond_material_color": [
+            0.10000000000000001,
+            0.34999999999999998,
+            0.59999999999999998
+         ],
+         "pond_material_ior": 1.3300000000000001,
+         "pond_material_mdl_url": "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/vMaterials_2/Liquids/Water_Murky_Perlinwaves.mdl",
+         "pond_material_opacity": 0.59999999999999998,
+         "pond_material_path": "/World/Looks/PondWater",
+         "pond_material_roughness": 0.050000000000000003,
+         "pond_material_sub_id": "Water_Murky_Perlinwaves_Green_Pond",
+         "pond_use_discs": false,
+         "ponds_gps": [
+            {
+               "lat": 47.836411999999996,
+               "lon": 11.614459999999999,
+               "radius_m": 3
+            },
+            {
+               "lat": 47.836461999999997,
+               "lon": 11.614509999999999,
+               "radius_m": 3
+            }
+         ],
+         "prototype_root": "Prototypes",
+         "river_exclusion_dist": 10,
+         "river_path": "/World/River",
+         "root_path": "/World/Terrain/Forest",
+         "search_area_z_offset_m": 0.5,
+         "search_areas": [ ],
+         "search_areas_gps": [
+            {
+               "center": {
+                  "alt": 25,
+                  "lat": 47.837461999999995,
+                  "lon": 11.61491
+               },
+               "corners": [
+                  {
+                     "alt": 25,
+                     "lat": 47.837261999999996,
+                     "lon": 11.614710000000001
+                  },
+                  {
+                     "alt": 25,
+                     "lat": 47.837261999999996,
+                     "lon": 11.61511
+                  },
+                  {
+                     "alt": 25,
+                     "lat": 47.837661999999995,
+                     "lon": 11.61511
+                  },
+                  {
+                     "alt": 25,
+                     "lat": 47.837661999999995,
+                     "lon": 11.614710000000001
+                  }
+               ],
+               "visible": true
+            },
+            {
+               "center": {
+                  "alt": 25,
+                  "lat": 47.837862000000001,
+                  "lon": 11.614509999999999
+               },
+               "corners": [
+                  {
+                     "alt": 25,
+                     "lat": 47.837761999999998,
+                     "lon": 11.61436
+                  },
+                  {
+                     "alt": 25,
+                     "lat": 47.839261999999998,
+                     "lon": 11.614659999999999
+                  },
+                  {
+                     "alt": 25,
+                     "lat": 47.839661999999997,
+                     "lon": 11.614659999999999
+                  },
+                  {
+                     "alt": 25,
+                     "lat": 47.839661999999997,
+                     "lon": 11.61436
+                  }
+               ],
+               "visible": true
+            },
+            {
+               "center": {
+                  "alt": 25,
+                  "lat": 47.839861999999997,
+                  "lon": 11.614509999999999
+               },
+               "corners": [
+                  {
+                     "alt": 25,
+                     "lat": 47.839762,
+                     "lon": 11.61436
+                  },
+                  {
+                     "alt": 25,
+                     "lat": 47.839762,
+                     "lon": 11.614659999999999
+                  },
+                  {
+                     "alt": 25,
+                     "lat": 47.839962,
+                     "lon": 11.614659999999999
+                  },
+                  {
+                     "alt": 25,
+                     "lat": 47.839962,
+                     "lon": 11.61436
+                  }
+               ],
+               "visible": true
+            },
+            {
+               "center": {
+                  "alt": 25,
+                  "lat": 47.839461999999997,
+                  "lon": 11.61443
+               },
+               "corners": [
+                  {
+                     "alt": 25,
+                     "lat": 47.839261999999998,
+                     "lon": 11.614459999999999
+                  },
+                  {
+                     "alt": 25,
+                     "lat": 47.839261999999998,
+                     "lon": 11.614659999999999
+                  },
+                  {
+                     "alt": 25,
+                     "lat": 47.839661999999997,
+                     "lon": 11.614659999999999
+                  },
+                  {
+                     "alt": 25,
+                     "lat": 47.839661999999997,
+                     "lon": 11.614459999999999
+                  }
+               ],
+               "visible": true
+            }
+         ],
+         "shrubs_density_per_m2": 0.02,
+         "shrubs_instancer_path": "ShrubInstancer",
+         "shrubs_jitter_range_m": [
+            0.80000000000000004,
+            1.3
+         ],
+         "shrubs_max_instances": 4000,
+         "shrubs_min_spacing_m": 1.5,
+         "shrubs_model": [
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Meadowlark.usd",
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Privet.usd"
+         ],
+         "shrubs_prototype_root": "ShrubPrototypes",
+         "shrubs_random_yaw": true,
+         "terrain_path": "/World/Terrain",
+         "tile_target_count": 100,
+         "tree_models": [
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Plant_Tropical/Cuban_Royal_Palm.usd",
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Largetooth_Aspen.usd",
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Golden_Chain.usd"
+         ],
+         "type": "forest"
+      },
+      "people": [
+         {
+            "alt": 0.10000000000000001,
+            "character_name": "male_adult_police_04",
+            "lat": 47.836382,
+            "lon": 11.61439,
+            "loop": false,
+            "speed": 1,
+            "stage_prefix": "Person_1",
+            "targets_gps": [
+               {
+                  "alt": 0.10000000000000001,
+                  "lat": 47.836382,
+                  "lon": 11.61439
+               },
+               {
+                  "alt": 0.10000000000000001,
+                  "lat": 47.836391999999996,
+                  "lon": 11.6144
+               },
+               {
+                  "alt": 0.10000000000000001,
+                  "lat": 47.836382,
+                  "lon": 11.614409999999999
+               },
+               {
+                  "alt": 0.10000000000000001,
+                  "lat": 47.836371999999997,
+                  "lon": 11.6144
+               }
+            ]
+         },
+         {
+            "alt": 0.10000000000000001,
+            "character_name": "male_adult_police_04",
+            "lat": 47.836402,
+            "lon": 11.6144,
+            "loop": false,
+            "speed": 1,
+            "stage_prefix": "Person_2",
+            "targets_gps": [
+               {
+                  "alt": 0.10000000000000001,
+                  "lat": 47.836402,
+                  "lon": 11.6144
+               },
+               {
+                  "alt": 0.10000000000000001,
+                  "lat": 47.836411999999996,
+                  "lon": 11.614409999999999
+               },
+               {
+                  "alt": 0.10000000000000001,
+                  "lat": 47.836402,
+                  "lon": 11.614419999999999
+               },
+               {
+                  "alt": 0.10000000000000001,
+                  "lat": 47.836391999999996,
+                  "lon": 11.614409999999999
+               }
+            ]
+         },
+         {
+            "alt": 0.10000000000000001,
+            "character_name": "male_adult_police_04",
+            "lat": 47.836421999999999,
+            "lon": 11.614409999999999,
+            "loop": false,
+            "speed": 1,
+            "stage_prefix": "Person_3",
+            "targets_gps": null
+         },
+         {
+            "alt": 0.10000000000000001,
+            "character_name": "male_adult_police_04",
+            "lat": 47.836441999999998,
+            "lon": 11.614419999999999,
+            "loop": false,
+            "speed": 1,
+            "stage_prefix": "Person_4",
+            "targets_gps": null
+         },
+         {
+            "alt": 0.10000000000000001,
+            "character_name": "male_adult_police_04",
+            "lat": 47.836461999999997,
+            "lon": 11.61443,
+            "loop": false,
+            "speed": 1,
+            "stage_prefix": "Person_5",
+            "targets_gps": null
+         }
+      ],
+      "terrain_config": {
+         "aoi_length_m": 1000,
+         "aoi_width_m": 1000,
+         "bank_softness_m": 10,
+         "carve_depth_m": 5,
+         "dem_type": "COP30",
+         "edge_falloff_m": 20,
+         "edge_falloff_power": 1.6000000000000001,
+         "ground_blend": {
+            "base_freq": 6,
+            "coverages": [
+               0.28000000000000003,
+               0.12,
+               0.12
+            ],
+            "layers": [
+               {
+                  "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+                  "sub_id": "Ground_Aggregate_Heavy_Moss"
+               },
+               {
+                  "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+                  "sub_id": "Mulch_Dry"
+               },
+               {
+                  "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+                  "sub_id": "Ground_Aggregate_Slightly_Mossy"
+               },
+               {
+                  "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+                  "sub_id": "Ground_Aggregate_Exposed"
+               }
+            ],
+            "mask_macro_scale": 0.14999999999999999,
+            "mask_res": 1024,
+            "octaves": 5,
+            "seed": 42,
+            "softness": 0.080000000000000002,
+            "uv_primvar": "st"
+         },
+         "ground_materials": [
+            {
+               "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+               "name": "MulchDry",
+               "path": "/World/Looks/MulchDry",
+               "sub_id": "Mulch_Dry"
+            },
+            {
+               "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+               "name": "MulchWet",
+               "path": "/World/Looks/MulchWet",
+               "sub_id": "Mulch_Wet"
+            },
+            {
+               "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+               "name": "MulchSun",
+               "path": "/World/Looks/MulchSun",
+               "sub_id": "Mulch_Sun"
+            },
+            {
+               "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+               "name": "Leaves",
+               "path": "/World/Looks/Leaves",
+               "sub_id": "ground_leaves_green"
+            }
+         ],
+         "lat": 47.836261999999998,
+         "lon": 11.61431,
+         "material_path": "/World/Looks/TerrainMaterial",
+         "origin_alt": 0,
+         "origin_is_center": false,
+         "ot_api_key": "68cf219537c227f22ffb6b94b9ba34f4",
+         "pixel_size_m": 1,
+         "prim_path": "/World/Terrain",
+         "river_width_m": 10,
+         "temp_output_dir": "cache",
+         "use_gps_positions": true,
+         "use_utm": true,
+         "yaw_deg": 0
+      }
+   },
+   "physics_hz": 60,
+   "scene_cache": {
+      "dir": "cache",
+      "enabled": true
+   },
+   "spawn_objects": {
+      "on_play": true
+   }
+}
