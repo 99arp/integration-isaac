@@ -502,8 +502,10 @@ local drone(i) =
       Height: 480,
     },
     // Spotlight – only present when the block is included.
-    // Controlled via a separate UDP command port on the backend
-    // (15540 + vehicle_id).  Send MAV_CMD_DO_SET_SERVO from any script.
+    // Controlled via a separate UDP command port on the backend:
+    //   port = 15540 + vehicle_id
+    // Example: Drone_2 (vehicle_id=2) -> udpout:localhost:15542
+    // Send MAV_CMD_DO_SET_SERVO (param1=servo_channel, param2=PWM).
     [if i == 1 then 'light']: searchlight,
     sensors: {
       publish_mode: default_publish_mode,
