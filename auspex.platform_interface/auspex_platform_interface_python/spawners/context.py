@@ -3,6 +3,7 @@ import math
 from typing import Any, Callable, Dict, Optional
 
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
+from ..utils.position_helper import snap_to_terrain as _snap_to_terrain
 from ..core.geo_ref import TerrainGeoConverter
 
 
@@ -114,6 +115,25 @@ class SpawnContext:
             label = f"{label_prefix} target[{idx}]"
             targets.append(self.gps_entry_to_local(target, label=label))
         return targets
+
+    def snap_to_terrain(
+        self,
+        position: list[float],
+        *,
+        terrain_path: Optional[str] = None,
+        z_offset: float = 0.0,
+        min_clearance: Optional[float] = None,
+    ) -> tuple[list[float], Any]:
+        if terrain_path is None:
+            terrain_path = self.terrain_config.get("terrain_path", "/World/Terrain")
+        pos, normal = _snap_to_terrain(self.stage, terrain_path, position, z_offset=z_offset)
+        if min_clearance is not None:
+            pos = [
+                float(position[0]),
+                float(position[1]),
+                max(float(position[2]), float(pos[2]) + float(min_clearance)),
+            ]
+        return pos, normal
 
     def local_to_gps(self, x: float, y: float, z: float = 0.0) -> tuple[float, float, float]:
         """Convert terrain-local [x, y, z] back to GPS (lat, lon, alt)."""

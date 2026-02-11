@@ -1,6 +1,5 @@
 from .base import BaseSpawner
 from ..objects.drone import Drone
-from ..utils.position_helper import snap_to_terrain
 
 
 class DroneSpawner(BaseSpawner):
@@ -36,15 +35,8 @@ class DroneSpawner(BaseSpawner):
             cfg = dict(drone_cfg or {})
             position = self._resolve_position(cfg, ctx)
             try:
-                terrain_path = self._terrain_config.get("terrain_path", "/World/Terrain")
                 min_clearance = float(cfg.get("min_clearance_m", 1.0))
-                terrain_pos, _ = snap_to_terrain(ctx.stage, terrain_path, position, z_offset=0.0)
-                if terrain_pos is not None:
-                    position = [
-                        float(position[0]),
-                        float(position[1]),
-                        max(float(position[2]), float(terrain_pos[2]) + min_clearance),
-                    ]
+                position, _ = ctx.snap_to_terrain(position, min_clearance=min_clearance)
             except Exception:
                 pass
 

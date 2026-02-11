@@ -3,7 +3,6 @@ from pxr import Sdf
 from .base import BaseSpawner
 from ..objects.people import Person
 from ..objects.people_controller import SimplePeopleController
-from ..utils.position_helper import snap_to_terrain
 
 
 class PeopleSpawner(BaseSpawner):
@@ -28,11 +27,7 @@ class PeopleSpawner(BaseSpawner):
             stage_prefix = person_cfg.get("stage_prefix")
             position = self._resolve_position(person_cfg, ctx)
 
-            position, normal = snap_to_terrain(
-                ctx.stage,
-                self._terrain_config.get("terrain_path", "/World/Terrain"),
-                position,
-            )
+            position, _ = ctx.snap_to_terrain(position)
 
             character_name = person_cfg.get("character_name", None)
             controller = SimplePeopleController()

@@ -3,7 +3,6 @@ from pxr import Sdf
 from .base import BaseSpawner
 from ..objects.carter import CarterRobot
 from ..objects.carter_controller import SimpleCarterController
-from ..utils.position_helper import snap_to_terrain
 
 
 class CarterSpawner(BaseSpawner):
@@ -32,12 +31,7 @@ class CarterSpawner(BaseSpawner):
             position = self._resolve_position(carter_cfg, ctx)
 
             # TODO: snap does not work yet. Right now, we offset by 1m to avoid collision.
-            position, normal = snap_to_terrain(
-                ctx.stage,
-                self._terrain_config.get("terrain_path", "/World/Terrain"),
-                position,
-                z_offset=0.2,
-            )
+            position, _ = ctx.snap_to_terrain(position, z_offset=0.2)
             yaw = carter_cfg.get("init_yaw", 0.0)
             usd_path = carter_cfg.get("usd_path")
 
