@@ -120,3 +120,12 @@ shapely
 and extensions on isaacsim
 - Environment Core
 - Environment Window Widgets
+
+
+# Requirements: 
+ Install requirements with pip install -r requirements.txt
+
+ # For search area: 
+ 1. in config.jsonnet: right now we define visible property of search area patches to be true. Set this to false so that it cannot be seen. 
+ 2. To import this configuration in other programs (non-python) the easiest way to do so is by generating json file from jsonnet. To do that first: `sudo apt install jsonnet` and then `jsonnet config.jsonnet > config.json ` or `config.yaml`. Then use that file. 
+ 3. In that file there is also example of concrete values of dynamically defined lat lon in jsonnet
