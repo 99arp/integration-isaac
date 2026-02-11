@@ -15,7 +15,11 @@ from .forest_utils import (
 )
 from ...utils.terminal_logger import warn
 from .instancing import find_broken_pointinstancers, write_point_instancer
-from .patches import make_circle_discs, make_projected_circle_patches
+from .patches import (
+    make_circle_discs,
+    make_projected_circle_patches,
+    make_projected_rectangle_patches,
+)
 from .sampling import balanced_proto_indices, mask_near_centers, sample_ring_points
 from .terrain_sampler import TerrainSampler
 
@@ -547,4 +551,27 @@ class Forest:
                             segments=64,
                             material=mtl,
                         )
-                        warn(f"[Forest] pond patches created: {patch_count}")
+                    warn(f"[Forest] pond patches created: {patch_count}")
+
+            # Search area rectangle patches (bright yellow)
+            if cfg.search_areas:
+                centers = [s.center_xy_m for s in cfg.search_areas]
+                lengths = [float(s.length_m) for s in cfg.search_areas]
+                widths = [float(s.width_m) for s in cfg.search_areas]
+                visibilities = [bool(s.visible) for s in cfg.search_areas]
+                patch_count = make_projected_rectangle_patches(
+                    self.stage,
+                    f"{root}/SearchAreaPatches",
+                    centers,
+                    lengths,
+                    widths,
+                    cfg.terrain_path,
+                    A=A,
+                    B=B,
+                    C=C,
+                    z_offset_m=cfg.search_area_z_offset_m,
+                    color=(1.0, 1.0, 0.0),
+                    opacity=1.0,
+                    visibilities=visibilities,
+                )
+                warn(f"[Forest] search area patches created: {patch_count}")

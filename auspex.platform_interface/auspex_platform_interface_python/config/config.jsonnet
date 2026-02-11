@@ -307,19 +307,9 @@ local gps_to_local_checked(lat, lon, alt=null) =
   if use_gps_positions && gps_clamp_to_aoi then clamp_to_aoi(p) else p;
 
 // Glades/ponds are shared across forest + spawn placement.
-// When use_gps_positions=false: positions are in terrain-mesh coordinates,
-// centred near (cx, cy), scaled by the smaller AOI dimension.
-// When use_gps_positions=true: centres are defined in GPS and radii are meters.
-local aoi_min = std.min(terrain_config.aoi_length_m, terrain_config.aoi_width_m);
-local glades_mesh = [
-  { center: [cx - 0.015 * aoi_min, cy - 0.015 * aoi_min], radius: 0.004 * aoi_min },
-  { center: [cx + 0.015 * aoi_min, cy + 0.015 * aoi_min], radius: 0.004 * aoi_min },
-];
+// GPS-only setup: centres are defined directly in GPS (lat/lon degrees),
+// radii are in meters. No mesh-local glades/ponds are used.
 
-local ponds_mesh = [
-  { center: [cx + 0.025 * aoi_min, cy + 0.025 * aoi_min], radius: 0.003 * aoi_min },
-  { center: [cx + 0.030 * aoi_min, cy + 0.030 * aoi_min], radius: 0.003 * aoi_min },
-];
 
 // Centres are defined directly in GPS (lat/lon degrees).
 local glades_gps = [
@@ -332,9 +322,15 @@ local ponds_gps = [
   { lat: origin_lat + 0.00020, lon: origin_lon + 0.00020, radius_m: 3.0 },
 ];
 
-// Local glades/ponds are only used in mesh-mode.
-local glades = if use_gps_positions then [] else glades_mesh;
-local ponds = if use_gps_positions then [] else ponds_mesh;
+// Rectangular search areas (center + length/width in meters).
+local search_areas_gps = [
+  { lat: origin_lat + 0.0012, lon: origin_lon + 0.0006, length_m: 50.0, width_m: 50.0, visible: true },
+];
+
+// GPS-only: keep local lists empty so fallback logic can still run if needed.
+local glades = [];
+local ponds = [];
+local search_areas = [];
 
 // Explicit GPS lists (lat/lon/alt). These must be provided when use_gps_positions=true.
 // NOTE: Offsets like +0.00012 are DEGREES, not meters.
@@ -572,6 +568,9 @@ local forest () = {
 
   glades_gps: glades_gps,
   ponds_gps: ponds_gps,
+  search_areas_gps: search_areas_gps,
+  search_areas: search_areas,
+  search_area_z_offset_m: 0.5,
 
   glade_grass_ring_width_m: 1.5,
   glade_grass_density_per_m2: 0.4,
@@ -586,7 +585,7 @@ local forest () = {
   glade_material_path: "/World/Looks/GladeMulchWet",
   glade_use_discs: false,
   glade_disc_height_m: 0.03,
-  disc_z_offset_m: 0.01,
+  disc_z_offset_m: 0.5,
   pond_material_path: "/World/Looks/PondWater",
   pond_material_mdl_url: "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/vMaterials_2/Liquids/Water_Murky_Perlinwaves.mdl",
   pond_material_sub_id: "Water_Murky_Perlinwaves_Green_Pond",

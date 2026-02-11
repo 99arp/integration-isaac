@@ -15,6 +15,14 @@ class Pond:
     radius_m: float 
 
 
+@dataclass(frozen=True)
+class SearchArea:
+    center_xy_m: Tuple[float, float]   # stage units (treated as meters)
+    length_m: float
+    width_m: float
+    visible: bool = True
+
+
 @dataclass
 class ForestConfig:
     terrain_path: str
@@ -33,6 +41,8 @@ class ForestConfig:
 
     glades: Tuple[Glade, ...] = ()
     ponds: Tuple[Pond, ...] = ()
+    search_areas: Tuple[SearchArea, ...] = ()
+    search_area_z_offset_m: float = 0.02
     river_path: Optional[str] = None
     river_exclusion_dist_m: float = 10.0
     prototype_root: str = "Prototypes"
@@ -141,8 +151,41 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
             )
         return (x, y), radius
 
+    def _gps_rect_entry_to_local(entry: dict) -> tuple[tuple[float, float], float, float, bool]:
+        if "lat" in entry and "lon" in entry:
+            lat = _require_finite(entry["lat"], "search_area lat")
+            lon = _require_finite(entry["lon"], "search_area lon")
+        elif "center" in entry:
+            center = entry["center"] or {}
+            lat = _require_finite(center["lat"], "search_area center.lat")
+            lon = _require_finite(center["lon"], "search_area center.lon")
+        else:
+            raise ValueError("GPS entry missing lat/lon")
+        length = entry.get("length_m", entry.get("length"))
+        width = entry.get("width_m", entry.get("width"))
+        if length is None or width is None:
+            raise ValueError("GPS entry missing length_m/width_m")
+        length = _require_finite(length, "search_area length_m")
+        width = _require_finite(width, "search_area width_m")
+        if geo_converter is None:
+            raise ValueError("geo_converter required for GPS search areas")
+        p = geo_converter.gps_to_terrain(lat, lon, 0.0)
+        try:
+            x = float(p[0])
+            y = float(p[1])
+        except Exception as exc:
+            raise ValueError(f"[ForestConfig] gps_to_terrain returned invalid data: {p!r}") from exc
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError(
+                "[ForestConfig] gps_to_terrain produced non-finite coordinates: "
+                f"({x!r}, {y!r})"
+            )
+        visible = bool(entry.get("visible", True))
+        return (x, y), length, width, visible
+
     glades_in = d.get("glades", [])
     ponds_in = d.get("ponds", [])
+    search_areas_in = d.get("search_areas", [])
 
     if (not glades_in) and d.get("glades_gps"):
         glades_in = []
@@ -156,6 +199,19 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
             center_xy, radius = _gps_entry_to_local(p)
             ponds_in.append({"center": center_xy, "radius": radius})
 
+    if (not search_areas_in) and d.get("search_areas_gps"):
+        search_areas_in = []
+        for s in d.get("search_areas_gps", []):
+            center_xy, length, width, visible = _gps_rect_entry_to_local(s)
+            search_areas_in.append(
+                {
+                    "center": center_xy,
+                    "length_m": length,
+                    "width_m": width,
+                    "visible": visible,
+                }
+            )
+
     glades = tuple(
         Glade(center_xy_m=(float(g["center"][0]), float(g["center"][1])),
               radius_m=float(g["radius"]))
@@ -165,6 +221,15 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         Pond(center_xy_m=(float(p["center"][0]), float(p["center"][1])),
              radius_m=float(p["radius"]))
         for p in ponds_in
+    )
+    search_areas = tuple(
+        SearchArea(
+            center_xy_m=(float(s["center"][0]), float(s["center"][1])),
+            length_m=float(s.get("length_m", s.get("length"))),
+            width_m=float(s.get("width_m", s.get("width"))),
+            visible=bool(s.get("visible", True)),
+        )
+        for s in search_areas_in
     )
 
     jitter = d.get("canopy_jitter_range_m", [0.85, 1.15])
@@ -188,6 +253,7 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         river_exclusion_dist_m=float(d.get("river_exclusion_dist", 10.0)),
         glades=glades,
         ponds=ponds,
+        search_areas=search_areas,
         tree_models=d.get("tree_models", []),
         grass_models=d.get("grass_models", []),
         prototype_root=d.get("prototype_root", "Prototypes"),
@@ -209,6 +275,7 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         glade_use_discs=bool(d.get("glade_use_discs", False)),
         glade_disc_height_m=float(d.get("glade_disc_height_m", 0.02)),
         disc_z_offset_m=float(d.get("disc_z_offset_m", 0.01)),
+        search_area_z_offset_m=float(d.get("search_area_z_offset_m", 0.02)),
         pond_material_mdl_url=d.get("pond_material_mdl_url", ""),
         pond_material_sub_id=d.get("pond_material_sub_id", ""),
         pond_material_path=d.get("pond_material_path", "/World/Looks/PondWater"),

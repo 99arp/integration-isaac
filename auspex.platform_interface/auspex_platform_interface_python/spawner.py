@@ -213,9 +213,9 @@ class Spawner:
         self._save_scene_cache_if_needed(used_cache)
 
         await self.spawn_drones()
-        self._ctx = self._build_ctx()
-        await self.spawn_people()
-        await self.spawn_carters()
+        # self._ctx = self._build_ctx()
+        # await self.spawn_people()
+        # await self.spawn_carters()
 
     async def _load_scene_with_cache(self) -> bool:
         used_cache = False
