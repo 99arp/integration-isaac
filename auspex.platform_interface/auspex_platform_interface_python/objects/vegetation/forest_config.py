@@ -152,36 +152,68 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         return (x, y), radius
 
     def _gps_rect_entry_to_local(entry: dict) -> tuple[tuple[float, float], float, float, bool]:
+        def _gps_point_to_xy(point: dict, label: str) -> tuple[float, float]:
+            if "lat" not in point or "lon" not in point:
+                raise ValueError(f"GPS entry missing {label} lat/lon")
+            lat = _require_finite(point["lat"], f"{label} lat")
+            lon = _require_finite(point["lon"], f"{label} lon")
+            alt_val = point.get("alt", None)
+            alt = None if alt_val is None else _require_finite(alt_val, f"{label} alt")
+            if geo_converter is None:
+                raise ValueError("geo_converter required for GPS search areas")
+            p = geo_converter.gps_to_terrain(lat, lon, alt if alt is not None else 0.0)
+            try:
+                x = float(p[0])
+                y = float(p[1])
+            except Exception as exc:
+                raise ValueError(f"[ForestConfig] gps_to_terrain returned invalid data: {p!r}") from exc
+            if not (math.isfinite(x) and math.isfinite(y)):
+                raise ValueError(
+                    "[ForestConfig] gps_to_terrain produced non-finite coordinates: "
+                    f"({x!r}, {y!r})"
+                )
+            return (x, y)
+
+        center_entry = None
         if "lat" in entry and "lon" in entry:
-            lat = _require_finite(entry["lat"], "search_area lat")
-            lon = _require_finite(entry["lon"], "search_area lon")
+            center_entry = entry
         elif "center" in entry:
-            center = entry["center"] or {}
-            lat = _require_finite(center["lat"], "search_area center.lat")
-            lon = _require_finite(center["lon"], "search_area center.lon")
-        else:
+            center_entry = entry["center"] or {}
+
+        if "corners" in entry:
+            corners = entry.get("corners")
+            if not isinstance(corners, list) or len(corners) != 4:
+                raise ValueError("GPS entry corners must be a list of 4 points")
+            corners_xy = [
+                _gps_point_to_xy(c, f"search_area corners[{i}]")
+                for i, c in enumerate(corners)
+            ]
+            if center_entry and "lat" in center_entry and "lon" in center_entry:
+                center_xy = _gps_point_to_xy(center_entry, "search_area center")
+            else:
+                xs = [p[0] for p in corners_xy]
+                ys = [p[1] for p in corners_xy]
+                center_xy = ((min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0)
+            length = 2.0 * max(abs(p[0] - center_xy[0]) for p in corners_xy)
+            width = 2.0 * max(abs(p[1] - center_xy[1]) for p in corners_xy)
+            if (not math.isfinite(length)) or (not math.isfinite(width)) or length <= 0.0 or width <= 0.0:
+                raise ValueError("GPS entry corners yield invalid length/width")
+            visible = bool(entry.get("visible", True))
+            return center_xy, length, width, visible
+
+        if center_entry is None:
             raise ValueError("GPS entry missing lat/lon")
+        if "lat" not in center_entry or "lon" not in center_entry:
+            raise ValueError("GPS entry missing center lat/lon")
+        center_xy = _gps_point_to_xy(center_entry, "search_area center")
         length = entry.get("length_m", entry.get("length"))
         width = entry.get("width_m", entry.get("width"))
         if length is None or width is None:
             raise ValueError("GPS entry missing length_m/width_m")
         length = _require_finite(length, "search_area length_m")
         width = _require_finite(width, "search_area width_m")
-        if geo_converter is None:
-            raise ValueError("geo_converter required for GPS search areas")
-        p = geo_converter.gps_to_terrain(lat, lon, 0.0)
-        try:
-            x = float(p[0])
-            y = float(p[1])
-        except Exception as exc:
-            raise ValueError(f"[ForestConfig] gps_to_terrain returned invalid data: {p!r}") from exc
-        if not (math.isfinite(x) and math.isfinite(y)):
-            raise ValueError(
-                "[ForestConfig] gps_to_terrain produced non-finite coordinates: "
-                f"({x!r}, {y!r})"
-            )
         visible = bool(entry.get("visible", True))
-        return (x, y), length, width, visible
+        return center_xy, length, width, visible
 
     glades_in = d.get("glades", [])
     ponds_in = d.get("ponds", [])

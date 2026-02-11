@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from pathlib import Path
 import os, math,  io, requests,json, hashlib
 import numpy as np
 import osmnx as ox
@@ -49,17 +50,8 @@ def make_aoi_polygons(lon, lat, length_m, width_m, utm_epsg):
 
     return rect_utm, rect_wgs
 
-def download_dem_opentopo(
-    bbox_wgs,
-    dem_type="COP30",
-    api_key="",
-    cache_dir=None,
-    use_cache=True,
-    force_redownload=False,
-):
+def compute_dem_cache_key(bbox_wgs, dem_type="COP30"):
     minx, miny, maxx, maxy = bbox_wgs.bounds  # lon/lat
-
-    # Make the cache key stable across tiny float noise
     key_obj = {
         "demtype": str(dem_type),
         "west": round(float(minx), 6),
@@ -70,6 +62,20 @@ def download_dem_opentopo(
     }
     key_str = json.dumps(key_obj, sort_keys=True, separators=(",", ":"))
     key_hash = hashlib.sha1(key_str.encode("utf-8")).hexdigest()[:16]
+    return key_hash, key_obj
+
+
+def download_dem_opentopo(
+    bbox_wgs,
+    dem_type="COP30",
+    api_key="",
+    cache_dir=None,
+    use_cache=True,
+    force_redownload=False,
+):
+    minx, miny, maxx, maxy = bbox_wgs.bounds  # lon/lat
+    # Make the cache key stable across tiny float noise
+    key_hash, key_obj = compute_dem_cache_key(bbox_wgs, dem_type)
 
     cache_path = None
     meta_path = None
@@ -154,7 +160,8 @@ def reproject_clip_to_utm_grid(src_tif_bytes, target_crs, aoi_utm_poly, pixel_si
     height = int(math.ceil((maxy - miny) / pixel_size_m))
     transform = from_origin(minx, maxy, pixel_size_m, pixel_size_m)
 
-    dst_arr = np.zeros((height, width), dtype=np.float32)
+    # Initialize to NaN so out-of-coverage cells stay invalid.
+    dst_arr = np.full((height, width), np.nan, dtype=np.float32)
     reproject(
         source=src_arr,
         destination=dst_arr,
@@ -284,7 +291,11 @@ def detect_and_clean_nodata_rim(H):
         v = v[np.isfinite(v)]
         return 0.0 if v.size == 0 else np.isclose(v, gmin, atol=0, rtol=0).mean()
     edges = [H[0,:], H[-1,:], H[:,0], H[:,-1]]
-    rim_suspect = (p1 > gmin + 1e-4) and any((frac_equal_min(e) > 0.5) or (np.isnan(e).mean() > 0.5) for e in edges)
+    edge_nan = any(np.isnan(e).mean() > 0.5 for e in edges)
+    edge_min = any(frac_equal_min(e) > 0.5 for e in edges)
+    # If edges are NaN, always treat as a nodata rim. Otherwise only treat a min-value rim as nodata
+    # when it is clearly below the bulk of the terrain.
+    rim_suspect = edge_nan or ((p1 > gmin + 1e-4) and edge_min)
     if rim_suspect:
         H[np.isclose(H, gmin, atol=0, rtol=0)] = np.nan
         r0, r1, c0, c1 = 0, H.shape[0], 0, H.shape[1]
@@ -315,6 +326,33 @@ def detect_and_clean_nodata_rim(H):
     else:
         if np.isnan(H).any():
             H = np.nan_to_num(H, nan=float(np.nanmedian(H)))
+    return H
+
+def clamp_edge_outliers(H, pixel_size_m, pct=99.5, inflate=4.0, min_delta_m=5.0):
+    H = H.astype(np.float32, copy=True)
+    if H.shape[0] < 3 or H.shape[1] < 3:
+        return H
+    finite = np.isfinite(H)
+    if not finite.any():
+        return H
+    dx = np.abs(H[:, 1:] - H[:, :-1])
+    dy = np.abs(H[1:, :] - H[:-1, :])
+    dx = dx[finite[:, 1:] & finite[:, :-1]]
+    dy = dy[finite[1:, :] & finite[:-1, :]]
+    if dx.size == 0 and dy.size == 0:
+        return H
+    diffs = np.concatenate([dx.ravel(), dy.ravel()]) if dx.size and dy.size else (dx.ravel() if dx.size else dy.ravel())
+    base = float(np.nanpercentile(diffs, pct)) if diffs.size else 0.0
+    min_thr = max(float(min_delta_m), 2.0 * float(pixel_size_m))
+    thr = max(min_thr, base * float(inflate))
+    def clamp_edge(edge, inner):
+        mask = ~np.isfinite(edge) | ~np.isfinite(inner) | (np.abs(edge - inner) > thr)
+        edge[mask] = inner[mask]
+        return edge
+    H[0, :] = clamp_edge(H[0, :], H[1, :])
+    H[-1, :] = clamp_edge(H[-1, :], H[-2, :])
+    H[:, 0] = clamp_edge(H[:, 0], H[:, 1])
+    H[:, -1] = clamp_edge(H[:, -1], H[:, -2])
     return H
 
 def tris_estimate_grid(h, w):
@@ -518,6 +556,13 @@ def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
     color = d.get("river_curve_color", (0.1, 0.3, 0.8))
     if not color:
         color = (0.1, 0.3, 0.8)
+    temp_output_dir = d.get("temp_output_dir", "/tmp/auspex_terrain")
+    if temp_output_dir:
+        temp_output_dir = str(temp_output_dir)
+        if not os.path.isabs(temp_output_dir):
+            base_dir = Path(__file__).resolve().parent.parent
+            temp_output_dir = str((base_dir / temp_output_dir).resolve())
+
     return TerrainConfig(
         lat=float(d["lat"]),
         lon=float(d["lon"]),
@@ -529,7 +574,7 @@ def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
         bank_softness_m=float(d.get("bank_softness_m", 10.0)),
         dem_type=str(d.get("dem_type", "COP30")),
         ot_api_key=str(d.get("ot_api_key", "")),
-        temp_output_dir=str(d.get("temp_output_dir", "/tmp/auspex_terrain")),
+        temp_output_dir=temp_output_dir,
         prim_path=str(d.get("prim_path", "/World/Terrain")),
         river_path=str(d.get("river_path", "/World/River")),
         river_curve_width_m=float(d.get("river_curve_width_m", d.get("river_width_m", 20.0))),
@@ -607,6 +652,7 @@ def generate_terrain(config: dict) -> None:
     Z = dem_carved  # Using carved, could also use original dem_utm if desired
     
     Z = detect_and_clean_nodata_rim(Z)
+    Z = clamp_edge_outliers(Z, config.pixel_size_m)
     
     H_0, W_0 = Z.shape
     info(f"Final DEM size: {W_0} x {H_0} pixels")

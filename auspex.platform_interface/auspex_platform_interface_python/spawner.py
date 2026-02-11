@@ -45,7 +45,12 @@ class Spawner:
         self._default_scene_manager = DefaultSceneManager(config_loader=self.config)
         scene_cache_cfg = self.config.get("scene_cache", {}) or {}
         cache_enabled = bool(scene_cache_cfg.get("enabled", True))
-        cache_dir = resolve_cache_dir(Path(__file__).resolve().parent, scene_cache_cfg.get("dir"))
+        scene_cache_dir = scene_cache_cfg.get("dir")
+        if not scene_cache_dir:
+            temp_output_dir = self._terrain_config.get("temp_output_dir")
+            if temp_output_dir:
+                scene_cache_dir = str(Path(temp_output_dir) / "scene_cache")
+        cache_dir = resolve_cache_dir(Path(__file__).resolve().parent, scene_cache_dir)
         cache_key = compute_scene_cache_key(self._terrain_config, self._forest_config)
         self._scene_cache = SceneCache(cache_dir=cache_dir, key=cache_key, enabled=cache_enabled)
         self._force_rebuild = False
@@ -221,9 +226,10 @@ class Spawner:
         used_cache = False
         if self._scene_cache.enabled and not self._force_rebuild and self._scene_cache.exists():
             try:
-                info(f"[Spawner] Loading cached scene: {self._scene_cache.usd_path}")
-                self._default_scene_manager.load_cached_scene(str(self._scene_cache.usd_path))
-                used_cache = True
+                if self._scene_cache_is_valid():
+                    info(f"[Spawner] Loading cached scene: {self._scene_cache.usd_path}")
+                    self._default_scene_manager.load_cached_scene(str(self._scene_cache.usd_path))
+                    used_cache = True
             except Exception as e:
                 warn(f"[Spawner] Failed to load cached scene: {e}")
         if not used_cache:
@@ -255,6 +261,52 @@ class Spawner:
                 spawner.clear(ctx)
             except Exception:
                 pass
+
+    def _dem_cache_path(self):
+        try:
+            from .objects.terrain import make_aoi_polygons, compute_dem_cache_key
+            from .core.geo_ref import utm_epsg_from_lonlat
+        except Exception as exc:
+            warn(f"[Spawner] DEM cache check unavailable: {exc}")
+            return None
+        tc = self._terrain_config or {}
+        temp_output_dir = tc.get("temp_output_dir")
+        if not temp_output_dir:
+            return None
+        try:
+            lon = float(tc["lon"])
+            lat = float(tc["lat"])
+            aoi_length_m = float(tc.get("aoi_length_m", 1000.0))
+            aoi_width_m = float(tc.get("aoi_width_m", 1000.0))
+            dem_type = str(tc.get("dem_type", "COP30"))
+            utm_epsg = utm_epsg_from_lonlat(lon, lat)
+            _, aoi_wgs = make_aoi_polygons(lon, lat, aoi_length_m, aoi_width_m, utm_epsg)
+            key_hash, _ = compute_dem_cache_key(aoi_wgs, dem_type)
+        except Exception as exc:
+            warn(f"[Spawner] DEM cache check failed: {exc}")
+            return None
+        return Path(temp_output_dir) / f"dem_{dem_type}_{key_hash}.tif"
+
+    def _scene_cache_is_valid(self) -> bool:
+        try:
+            if not self._scene_cache.exists():
+                return False
+            dem_path = self._dem_cache_path()
+            if dem_path is None:
+                info("[Spawner] Scene cache ignored: DEM cache path unknown.")
+                return False
+            if not dem_path.exists():
+                info("[Spawner] Scene cache ignored: DEM cache missing.")
+                return False
+            scene_mtime = self._scene_cache.usd_path.stat().st_mtime
+            dem_mtime = dem_path.stat().st_mtime
+            if dem_mtime > scene_mtime:
+                info("[Spawner] Scene cache ignored: DEM cache newer than scene.")
+                return False
+        except Exception as exc:
+            warn(f"[Spawner] Scene cache validation failed: {exc}")
+            return False
+        return True
 
     def _build_ctx(self):
         geo_converter = self._build_geo_converter()

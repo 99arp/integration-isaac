@@ -13,6 +13,7 @@ local carter_rect_w = 2.5;
 local carter_rect_h = 1.5;
 local people_rect_w = 2.0;
 local people_rect_h = 1.5;
+local cache_root = "cache";
 // Toggle GPS-based placement (glades/ponds/people/carters/drones).
 // When true, all positions must be provided as GPS.
 local use_gps_positions = true;
@@ -175,8 +176,8 @@ local searchlight = {
 };
 
 local terrain_config = {
-  lat: 5.1650,
-  lon: 102.8400,
+  lat: 47.836262,
+  lon: 11.614310,
   origin_alt: 0.0,     // altitude of the GPS origin in metres AMSL
   // If true, lat/lon is the AOI center. If false, lat/lon is the SW corner.
   origin_is_center: false,
@@ -191,7 +192,7 @@ local terrain_config = {
   bank_softness_m: 10.0,
   dem_type: "COP30",
   ot_api_key: "68cf219537c227f22ffb6b94b9ba34f4",
-  temp_output_dir: "/tmp/auspex_terrain",
+  temp_output_dir: cache_root,
   prim_path: "/World/Terrain",
   material_path: "/World/Looks/TerrainMaterial",
   ground_materials: [
@@ -322,9 +323,51 @@ local ponds_gps = [
   { lat: origin_lat + 0.00020, lon: origin_lon + 0.00020, radius_m: 3.0 },
 ];
 
-// Rectangular search areas (center + length/width in meters).
+// Rectangular search areas (GPS). Use either center+length/width or center+corners.
 local search_areas_gps = [
-  { lat: origin_lat + 0.0012, lon: origin_lon + 0.0006, length_m: 50.0, width_m: 50.0, visible: false },
+  {
+    center: { lat: origin_lat + 0.0012, lon: origin_lon + 0.0006, alt: origin_alt + 25.0 },
+    corners: [
+      { lat: origin_lat + 0.0010, lon: origin_lon + 0.0004, alt: origin_alt + 25.0 },
+      { lat: origin_lat + 0.0010, lon: origin_lon + 0.0008, alt: origin_alt + 25.0 },
+      { lat: origin_lat + 0.0014, lon: origin_lon + 0.0008, alt: origin_alt + 25.0 },
+      { lat: origin_lat + 0.0014, lon: origin_lon + 0.0004, alt: origin_alt + 25.0 },
+    ],
+    visible: true,
+  },
+  {
+    center: { lat: origin_lat + 0.0016, lon: origin_lon + 0.0002, alt: origin_alt + 25.0 },
+    corners: [
+      { lat: origin_lat + 0.0015, lon: origin_lon + 0.00005, alt: origin_alt + 25.0 },
+      { lat: origin_lat + 0.0030, lon: origin_lon + 0.00035, alt: origin_alt + 25.0 },
+      { lat: origin_lat + 0.0034, lon: origin_lon + 0.00035, alt: origin_alt + 25.0 },
+      { lat: origin_lat + 0.0034, lon: origin_lon + 0.00005, alt: origin_alt + 25.0 },
+    ],
+    visible: true,
+  },
+  {
+    center: { lat: origin_lat + 0.0036, lon: origin_lon + 0.0002, alt: origin_alt + 25.0 },
+    corners: [
+      { lat: origin_lat + 0.0035, lon: origin_lon + 0.00005, alt: origin_alt + 25.0 },
+      { lat: origin_lat + 0.0035, lon: origin_lon + 0.00035, alt: origin_alt + 25.0 },
+      { lat: origin_lat + 0.0037, lon: origin_lon + 0.00035, alt: origin_alt + 25.0 },
+      { lat: origin_lat + 0.0037, lon: origin_lon + 0.00005, alt: origin_alt + 25.0 },
+    ],
+    visible: true,
+  },
+
+   {
+    center: { lat: origin_lat + 0.0032, lon: origin_lon + 0.0002, alt: origin_alt + 25.0 },
+    corners: [
+      { lat: origin_lat + 0.0030, lon: origin_lon + 0.00005, alt: origin_alt + 25.0 },
+      { lat: origin_lat + 0.0030, lon: origin_lon + 0.00035, alt: origin_alt + 25.0 },
+      { lat: origin_lat + 0.0034, lon: origin_lon + 0.00035, alt: origin_alt + 25.0 },
+      { lat: origin_lat + 0.0034, lon: origin_lon + 0.00005, alt: origin_alt + 25.0 },
+    ],
+    visible: true,
+  },
+
+
 ];
 
 // GPS-only: keep local lists empty so fallback logic can still run if needed.
@@ -706,6 +749,11 @@ local forest () = {
     exposure: 0.0,
     color: [1.0, 1.0, 1.0],
     texture_file: null,
+  },
+
+  scene_cache: {
+    enabled: true,
+    dir: cache_root,
   },
 
   objects: {
