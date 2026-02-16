@@ -191,8 +191,8 @@ local terrain_config = {
   river_width_m: 10.0,
   carve_depth_m: 5.0,
   bank_softness_m: 10.0,
-  // Edge falloff: smoothly blend terrain down to min elevation near edges.
-  edge_falloff_m: 20.0,
+  // Edge falloff disabled by default to avoid edge "skirt-like" deformation.
+  edge_falloff_m: 0.0,
   edge_falloff_power: 1.6,
   // edge_falloff_elevation_m: 0.0, // optional override (defaults to min elevation)
   dem_type: "COP30",

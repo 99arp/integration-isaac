@@ -13,7 +13,7 @@ import geopandas as gpd
 from shapely.geometry import  Polygon,box
 from shapely.ops import unary_union
 from pyproj import CRS, Transformer
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, distance_transform_edt
 
 
 from pxr import UsdGeom, Usd, Vt, Gf, Sdf, UsdPhysics, PhysxSchema
@@ -310,19 +310,53 @@ def detect_and_clean_nodata_rim(H):
             Hf = H.copy()
             for _ in range(6):
                 mask = np.isnan(Hf)
-                if not mask.any(): break
-                if mask.all():
-                    Hf[:] = 0.0
+                if not mask.any():
                     break
-                shifts = [np.roll(Hf, s, 0) for s in (1, -1)]
-                shifts += [np.roll(Hf, s, 1) for s in (1, -1)]
-                stack = np.stack([Hf, *shifts], 0)
-                valid = np.isfinite(stack)
-                valid_count = valid.sum(0)
-                acc = np.where(valid, stack, 0.0).sum(0)
-                nbr = np.divide(acc, valid_count, out=np.zeros_like(acc), where=valid_count > 0)
-                Hf[mask] = nbr[mask]
-            H = np.nan_to_num(Hf, nan=float(np.nanmedian(Hf)))
+
+                # Fill NaNs from 4-neighbour averages without wrap-around.
+                acc = np.zeros_like(Hf, dtype=np.float32)
+                cnt = np.zeros_like(Hf, dtype=np.int32)
+                Hh, Hw = Hf.shape
+                for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    src_r0 = max(0, -dy)
+                    src_r1 = Hh - max(0, dy)
+                    src_c0 = max(0, -dx)
+                    src_c1 = Hw - max(0, dx)
+                    dst_r0 = max(0, dy)
+                    dst_r1 = Hh - max(0, -dy)
+                    dst_c0 = max(0, dx)
+                    dst_c1 = Hw - max(0, -dx)
+
+                    src = Hf[src_r0:src_r1, src_c0:src_c1]
+                    valid = np.isfinite(src)
+                    acc[dst_r0:dst_r1, dst_c0:dst_c1] += np.where(valid, src, 0.0)
+                    cnt[dst_r0:dst_r1, dst_c0:dst_c1] += valid.astype(np.int32)
+
+                fillable = mask & (cnt > 0)
+                if not fillable.any():
+                    break
+                Hf[fillable] = (acc[fillable] / cnt[fillable]).astype(np.float32)
+
+            if np.isnan(Hf).any():
+                nan_mask = np.isnan(Hf)
+                finite_mask = np.isfinite(Hf)
+                if finite_mask.any():
+                    # Fill unresolved holes from nearest valid elevation to avoid
+                    # median plateaus that create artificial corner walls.
+                    nearest_idx = distance_transform_edt(
+                        nan_mask,
+                        return_distances=False,
+                        return_indices=True,
+                    )
+                    Hf[nan_mask] = Hf[tuple(nearest_idx[:, nan_mask])]
+                else:
+                    Hf[:] = 0.0
+
+            if np.isnan(Hf).any():
+                finite = Hf[np.isfinite(Hf)]
+                fill = float(np.nanmedian(finite)) if finite.size else 0.0
+                Hf = np.nan_to_num(Hf, nan=fill)
+            H = Hf
     else:
         if np.isnan(H).any():
             H = np.nan_to_num(H, nan=float(np.nanmedian(H)))
@@ -374,10 +408,8 @@ def apply_edge_falloff(Z, pixel_size_m, falloff_m, power=1.5, edge_elevation_m=N
 
 def tris_estimate_grid(h, w):
     return 2*(h-1)*(w-1)
-def tris_estimate_extruded(h, w): 
-    return int(2*(h-1)*(w-1) + 4*((h-1)+(w-1)))
 
-def auto_stride_for_budget(h, w, base_stride=1, tri_limit=None, extruded=False):
+def auto_stride_for_budget(h, w, base_stride=1, tri_limit=None):
     if not tri_limit or tri_limit <= 0:
         return max(1, int(base_stride))
     cells0 = (h-1)*(w-1)
@@ -387,7 +419,7 @@ def auto_stride_for_budget(h, w, base_stride=1, tri_limit=None, extruded=False):
     def tris_for_stride(sv):
         hp = (h - 1)//sv + 1
         wp = (w - 1)//sv + 1
-        return tris_estimate_grid(hp, wp) if not extruded else tris_estimate_extruded(hp, wp)
+        return tris_estimate_grid(hp, wp)
     while tris_for_stride(s) > tri_limit:
         s += 1
     return s
@@ -688,7 +720,7 @@ def generate_terrain(config: dict) -> None:
     H_0, W_0 = Z.shape
     info(f"Final DEM size: {W_0} x {H_0} pixels")
     
-    stride = auto_stride_for_budget(H_0, W_0, base_stride=1, tri_limit=None, extruded=False)
+    stride = auto_stride_for_budget(H_0, W_0, base_stride=1, tri_limit=None)
     if stride > 1:
         Z = Z[::stride, ::stride]
         cell_x *= stride

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-CACHE_VERSION = 1
+CACHE_VERSION = 3
 
 
 def _stable_json(payload: Any) -> str:

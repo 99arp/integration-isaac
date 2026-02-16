@@ -694,7 +694,7 @@
          "bank_softness_m": 10,
          "carve_depth_m": 5,
          "dem_type": "COP30",
-         "edge_falloff_m": 20,
+         "edge_falloff_m": 0,
          "edge_falloff_power": 1.6000000000000001,
          "ground_blend": {
             "base_freq": 6,
