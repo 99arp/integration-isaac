@@ -200,6 +200,8 @@ local terrain_config = {
   temp_output_dir: cache_root,
   prim_path: "/World/Terrain",
   material_path: "/World/Looks/TerrainMaterial",
+  // meters per texture repeat for terrain UV primvar generation
+  ground_uv_tile_size_m: 4.8,
   ground_materials: [
     {
       name: "MulchDry",
@@ -227,14 +229,17 @@ local terrain_config = {
     },
   ],
   ground_blend: {
+    // When enabled, masks are derived from terrain shape (height/slope/river)
+    // and written under temp_output_dir/terrain_blend_masks.
+    use_terrain_masks: true,
+    mask_uv_primvar: "terrain_mask_uv",
+    mask_randomize_uv: false,
+    masks_dir: "terrain_blend_masks",
+    name_prefix: "terrain",
     layers: [
       {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Exposed",
-      },
-      {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Slightly_Mossy",
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+        sub_id: "Mulch_Dry",
       },
       {
         mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
@@ -242,18 +247,22 @@ local terrain_config = {
       },
       {
         mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Heavy_Moss",
+        sub_id: "Ground_Aggregate_Slightly_Mossy",
+      },
+      {
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+        sub_id: "Mulch_Sun",
       },
     ],
     uv_primvar: "st",
     mask_res: 1024,
-    base_freq: 4,
-    octaves: 4,
-    softness: 0.14,
-    coverages: [0.45, 0.28, 0.16],
+    base_freq: 3,
+    octaves: 5,
+    softness: 0.12,
+    coverages: [0.30, 0.18, 0.10],
     seed: 117,
-    mask_macro_scale: 0.05,
-    layer_scales: [4.0, 6.5, 3.5, 8.0],
+    mask_macro_scale: 1.0,
+    layer_scales: [2.2, 2.8, 3.2, 1.9],
   },
 };
 

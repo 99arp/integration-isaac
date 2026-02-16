@@ -281,6 +281,124 @@ def save_mask_u8_png(path, mask_float, threshold=0.5, flip_y=False):
     imageio.imwrite(path, m)
 
 
+def _normalize01(arr: np.ndarray) -> np.ndarray:
+    a = np.asarray(arr, dtype=np.float32)
+    if a.size == 0:
+        return a
+    finite = np.isfinite(a)
+    if not finite.any():
+        return np.zeros_like(a, dtype=np.float32)
+    mn = float(np.min(a[finite]))
+    mx = float(np.max(a[finite]))
+    span = max(mx - mn, 1e-6)
+    out = (a - mn) / span
+    out = np.where(finite, out, 0.0)
+    return np.clip(out, 0.0, 1.0).astype(np.float32)
+
+
+def _smooth01(mask01: np.ndarray, sigma_px: float) -> np.ndarray:
+    m = np.asarray(mask01, dtype=np.float32)
+    if sigma_px <= 0.0 or gaussian_filter is None:
+        return np.clip(m, 0.0, 1.0).astype(np.float32)
+    return np.clip(gaussian_filter(m, sigma=float(sigma_px)), 0.0, 1.0).astype(np.float32)
+
+
+def _write_grayscale_mask_png(path: str, mask01: np.ndarray, *, flip_y: bool = False) -> None:
+    m8 = (np.clip(mask01, 0.0, 1.0) * 255.0).astype(np.uint8)
+    if flip_y:
+        m8 = np.flipud(m8)
+    imageio.imwrite(path, m8)
+
+
+def _build_terrain_driven_blend_masks(
+    *,
+    num_masks: int,
+    z_m: np.ndarray,
+    wetness01: np.ndarray,
+    cell_x_m: float,
+    cell_y_m: float,
+    seed: int = 0,
+) -> list[np.ndarray]:
+    if num_masks <= 0:
+        return []
+
+    z = np.asarray(z_m, dtype=np.float32)
+    if z.size == 0:
+        return [np.zeros_like(z, dtype=np.float32) for _ in range(num_masks)]
+
+    wet = np.asarray(wetness01, dtype=np.float32)
+    if wet.shape != z.shape:
+        wet = np.zeros_like(z, dtype=np.float32)
+    wet = np.clip(wet, 0.0, 1.0)
+
+    sx = max(float(cell_x_m), 1e-6)
+    sy = max(float(cell_y_m), 1e-6)
+    dzdy, dzdx = np.gradient(z, sy, sx)
+    steep01 = _normalize01(np.hypot(dzdx, dzdy))
+    flat01 = 1.0 - steep01
+    h01 = _normalize01(z)
+
+    H, W = z.shape
+    yy, xx = np.meshgrid(
+        np.arange(H, dtype=np.float32),
+        np.arange(W, dtype=np.float32),
+        indexing="ij",
+    )
+    xm = xx * sx
+    ym = yy * sy
+    seedf = float(seed)
+    noise = np.sin(xm * 0.021 + seedf * 0.71) * np.cos(ym * 0.017 - seedf * 0.37)
+    noise01 = (noise * 0.5 + 0.5).astype(np.float32)
+    noise_alt = np.roll(noise01, shift=max(1, int(round(W * 0.037))), axis=1)
+
+    low01 = np.clip((0.55 - h01) / 0.55, 0.0, 1.0)
+    high01 = np.clip((h01 - 0.45) / 0.55, 0.0, 1.0)
+    mid01 = 1.0 - np.clip(np.abs(h01 - 0.5) * 2.2, 0.0, 1.0)
+
+    masks = []
+
+    # layer0 -> layer1 : wetter lowlands / near-river transition
+    m0 = np.clip(0.70 * wet + 0.30 * (low01 * flat01), 0.0, 1.0)
+    m0 *= (0.75 + 0.25 * noise01)
+    masks.append(_smooth01(m0, sigma_px=2.0))
+
+    if num_masks >= 2:
+        # layer1 -> layer2 : moderate slope/height breakup with softer transitions
+        m1 = np.clip((flat01 ** 1.3) * (0.40 + 0.60 * mid01) * (1.0 - 0.35 * wet), 0.0, 1.0)
+        m1 *= (0.70 + 0.30 * (1.0 - noise01))
+        masks.append(_smooth01(m1, sigma_px=1.8))
+
+    if num_masks >= 3:
+        # layer2 -> layer3 : drier exposed patches (higher + steeper + away from wet areas)
+        m2 = np.clip((0.55 * high01 + 0.45 * steep01) * (1.0 - 0.65 * wet), 0.0, 1.0)
+        m2 *= (0.70 + 0.30 * noise_alt)
+        masks.append(_smooth01(m2, sigma_px=1.8))
+
+    for i in range(len(masks), num_masks):
+        shift = max(1, 11 * (i + 1))
+        axis = i % 2
+        mk = np.roll(noise01, shift=shift, axis=axis)
+        masks.append(_smooth01(mk, sigma_px=1.2 + 0.25 * float(i % 3)))
+
+    return [np.clip(m, 0.0, 1.0).astype(np.float32) for m in masks[:num_masks]]
+
+
+def _write_terrain_blend_masks(
+    masks01: list[np.ndarray],
+    out_dir: str,
+    *,
+    name_prefix: str = "terrain",
+    flip_y: bool = True,
+) -> list[str]:
+    os.makedirs(out_dir, exist_ok=True)
+    paths = []
+    for i, mask in enumerate(masks01):
+        p = os.path.join(out_dir, f"{name_prefix}_mask_{i:02d}.png")
+        _write_grayscale_mask_png(p, mask, flip_y=flip_y)
+        paths.append(p)
+    return paths
+
+
 def detect_and_clean_nodata_rim(H):
     H = H.astype(np.float32, copy=True)
     if not np.isfinite(H).any():
@@ -515,24 +633,26 @@ def add_layer_weights_primvars(mesh: UsdGeom.Mesh,
 def add_planar_uvs_ground(mesh: UsdGeom.Mesh,
                           points_u: np.ndarray,
                           stage,
-                          tile_size: float = 2.0,   # meters per texture repeat
+                          tile_size_m: float = 2.0,   # meters per texture repeat
                           offset_to_min=True):
     """
     Planar UVs on the *ground plane* based on stage up-axis.
     - Z-up  -> use X,Y
     - Y-up  -> use X,Z
-    tile_size: smaller => more repeats; larger => bigger tex features
+    tile_size_m: smaller => more repeats; larger => bigger tex features
     """
 
     pts = np.asarray(points_u, dtype=np.float64)
     up = UsdGeom.GetStageUpAxis(stage)
+    mpu = float(UsdGeom.GetStageMetersPerUnit(stage) or 1.0)
+    tile_size_u = max(float(tile_size_m) / mpu, 1e-6)
 
     if up == UsdGeom.Tokens.z:
-        u = pts[:, 0] / tile_size   # X
-        v = pts[:, 1] / tile_size   # Y  (ground)
+        u = pts[:, 0] / tile_size_u   # X
+        v = pts[:, 1] / tile_size_u   # Y  (ground)
     else:
-        u = pts[:, 0] / tile_size   # X
-        v = pts[:, 2] / tile_size   # Z  (ground if Y-up)
+        u = pts[:, 0] / tile_size_u   # X
+        v = pts[:, 2] / tile_size_u   # Z  (ground if Y-up)
 
     if offset_to_min:
         u -= u.min()
@@ -548,8 +668,58 @@ def add_planar_uvs_ground(mesh: UsdGeom.Mesh,
     pv.Set(st)
 
 
+def add_normalized_ground_uvs(
+    mesh: UsdGeom.Mesh,
+    points_u: np.ndarray,
+    stage,
+    *,
+    primvar_name: str = "terrain_mask_uv",
+    offset_to_min: bool = True,
+):
+    """
+    Ground-plane UVs normalized to [0..1] across terrain extents.
+    Useful for non-repeating terrain-driven blend masks.
+    """
 
-def write_mesh(prim_path, points_u, indices, fcounts, stage, normals=None, display_rgb=(0.6,0.7,0.6), collision=True, add_uvs = True):
+    pts = np.asarray(points_u, dtype=np.float64)
+    up = UsdGeom.GetStageUpAxis(stage)
+
+    if up == UsdGeom.Tokens.z:
+        u = pts[:, 0]
+        v = pts[:, 1]
+    else:
+        u = pts[:, 0]
+        v = pts[:, 2]
+
+    if offset_to_min:
+        u = u - u.min()
+        v = v - v.min()
+
+    u = u / max(float(np.max(u)), 1e-6)
+    v = v / max(float(np.max(v)), 1e-6)
+
+    uv = Vt.Vec2fArray([Gf.Vec2f(float(uu), float(vv)) for uu, vv in zip(u, v)])
+    primvars = UsdGeom.PrimvarsAPI(mesh.GetPrim())
+    pv = primvars.GetPrimvar(primvar_name)
+    if not pv:
+        pv = primvars.CreatePrimvar(primvar_name, Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
+    pv.Set(uv)
+
+
+
+def write_mesh(
+    prim_path,
+    points_u,
+    indices,
+    fcounts,
+    stage,
+    normals=None,
+    display_rgb=(0.6, 0.7, 0.6),
+    collision=True,
+    add_uvs=True,
+    uv_tile_size_m: float = 3.5,
+    mask_uv_primvar_name: str = "terrain_mask_uv",
+):
     mesh = UsdGeom.Mesh.Define(stage, Sdf.Path(prim_path))
     mesh.CreateSubdivisionSchemeAttr().Set("none")
     mesh.CreateDoubleSidedAttr().Set(True)
@@ -576,7 +746,8 @@ def write_mesh(prim_path, points_u, indices, fcounts, stage, normals=None, displ
         except Exception:
             pass
     if add_uvs:
-        add_planar_uvs_ground(mesh, points_u, stage, tile_size=3.5)
+        add_planar_uvs_ground(mesh, points_u, stage, tile_size_m=uv_tile_size_m)
+        add_normalized_ground_uvs(mesh, points_u, stage, primvar_name=mask_uv_primvar_name)
     return mesh
 
 
@@ -602,6 +773,7 @@ class TerrainConfig:
     edge_falloff_m: float = 0.0
     edge_falloff_power: float = 1.5
     edge_falloff_elevation_m: float | None = None
+    ground_uv_tile_size_m: float = 3.5
 
 
 def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
@@ -637,12 +809,14 @@ def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
         edge_falloff_power=float(d.get("edge_falloff_power", 1.5)),
         edge_falloff_elevation_m=(None if d.get("edge_falloff_elevation_m") is None
                                   else float(d.get("edge_falloff_elevation_m"))),
+        ground_uv_tile_size_m=float(d.get("ground_uv_tile_size_m", 3.5)),
     )
 
 
 def generate_terrain(config: dict) -> None:
-    
-    config = create_terrain_config_from_dict(config)
+    raw_config = dict(config or {})
+    blend_cfg = raw_config.get("ground_blend", {}) or {}
+    config = create_terrain_config_from_dict(raw_config)
     utm_epsg = utm_epsg_from_lonlat(config.lon, config.lat)
     
     aoi_utm, aoi_wgs = make_aoi_polygons(config.lon, config.lat,
@@ -689,11 +863,13 @@ def generate_terrain(config: dict) -> None:
             warn("No river lines inside AOI after clip.")
     else:
         warn("No rivers returned by OSM.")
+    wetness_mask = np.zeros_like(dem_utm, dtype=np.float32)
     if out_geojson and not rivers_clip.empty:
         warn("Rasterizing river mask...")
         # Use the clipped lines for the mask
         mask = rivers_to_mask(rivers_clip, utm_epsg, transform, dem_utm.shape, config.river_width_m)
         mask_soft = soften(mask, config.bank_softness_m, config.pixel_size_m)
+        wetness_mask = np.clip(mask_soft, 0.0, 1.0).astype(np.float32)
 
         # Carve the DEM
         info("Carving...")
@@ -723,8 +899,40 @@ def generate_terrain(config: dict) -> None:
     stride = auto_stride_for_budget(H_0, W_0, base_stride=1, tri_limit=None)
     if stride > 1:
         Z = Z[::stride, ::stride]
+        wetness_mask = wetness_mask[::stride, ::stride]
         cell_x *= stride
         cell_y *= stride
+
+    terrain_mask_uv_primvar = str(blend_cfg.get("mask_uv_primvar", "terrain_mask_uv"))
+
+    if bool(blend_cfg.get("use_terrain_masks", False)):
+        num_masks = max(0, len(blend_cfg.get("layers", []) or []) - 1)
+        if num_masks > 0:
+            masks_dir = blend_cfg.get("masks_dir")
+            if masks_dir:
+                masks_dir = str(masks_dir)
+                if not os.path.isabs(masks_dir):
+                    masks_dir = str((Path(config.temp_output_dir) / masks_dir).resolve())
+            else:
+                masks_dir = str((Path(config.temp_output_dir) / "terrain_blend_masks").resolve())
+
+            name_prefix = str(blend_cfg.get("name_prefix", "terrain"))
+            mask_seed = int(blend_cfg.get("seed", 0))
+            masks01 = _build_terrain_driven_blend_masks(
+                num_masks=num_masks,
+                z_m=Z,
+                wetness01=wetness_mask,
+                cell_x_m=cell_x,
+                cell_y_m=cell_y,
+                seed=mask_seed,
+            )
+            mask_paths = _write_terrain_blend_masks(
+                masks01,
+                masks_dir,
+                name_prefix=name_prefix,
+                flip_y=True,
+            )
+            warn(f"[TerrainBlend] Terrain-driven masks saved: {len(mask_paths)} in {masks_dir}")
     
     pts_top_m, idx_top, fcnt_top = build_top_mesh_arrays(Z, cell_x, cell_y, image_top_at_positive_y=True)
     stage = omni.usd.get_context().get_stage()
@@ -732,7 +940,17 @@ def generate_terrain(config: dict) -> None:
     units_per_meter = 1.0 / float(meters_per_unit)
     pts_top_u = pts_top_m * units_per_meter
     nrm_top = compute_vertex_normals(pts_top_u, idx_top)
-    mesh_top = write_mesh(config.prim_path, pts_top_u, idx_top, fcnt_top,stage, nrm_top, collision=True)
+    mesh_top = write_mesh(
+        config.prim_path,
+        pts_top_u,
+        idx_top,
+        fcnt_top,
+        stage,
+        nrm_top,
+        collision=True,
+        uv_tile_size_m=config.ground_uv_tile_size_m,
+        mask_uv_primvar_name=terrain_mask_uv_primvar,
+    )
     mesh = add_layer_weights_primvars(mesh_top, stage, pts_top_u, nrm_top, layers=3, seed=42)
 
     if config.river_debug_curves and config.river_path and not rivers_clip.empty:

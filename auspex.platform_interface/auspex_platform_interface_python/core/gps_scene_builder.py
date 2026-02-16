@@ -1,3 +1,5 @@
+import os
+
 from ..objects.terrain import generate_terrain
 from ..utils.terminal_logger import warn
 from .blended_material import LayeredGroundBlender
@@ -56,21 +58,53 @@ class GPSSceneBuilder:
                 if mdl_url and sub_id:
                     layers.append((mdl_url, sub_id))
 
+        provided_mask_paths = None
+        num_masks = max(0, len(layers) - 1)
+        if bool(blend_cfg.get("use_terrain_masks", False)) and num_masks > 0:
+            masks_dir = blend_cfg.get("masks_dir")
+            if not masks_dir:
+                temp_output_dir = config.get("temp_output_dir")
+                if temp_output_dir:
+                    masks_dir = os.path.join(str(temp_output_dir), "terrain_blend_masks")
+            if masks_dir and not os.path.isabs(str(masks_dir)):
+                temp_output_dir = config.get("temp_output_dir")
+                if temp_output_dir:
+                    masks_dir = os.path.join(str(temp_output_dir), str(masks_dir))
+            if masks_dir:
+                name_prefix = str(blend_cfg.get("name_prefix", "terrain"))
+                candidate = [
+                    os.path.join(str(masks_dir), f"{name_prefix}_mask_{i:02d}.png")
+                    for i in range(num_masks)
+                ]
+                missing = [p for p in candidate if not os.path.isfile(p)]
+                if missing:
+                    self._log(
+                        f"[GroundBlend] Terrain-driven masks requested but {len(missing)} file(s) are missing. "
+                        "Falling back to procedural masks."
+                    )
+                else:
+                    provided_mask_paths = candidate
+                    self._log(f"[GroundBlend] Using {len(provided_mask_paths)} terrain-driven mask(s).")
+
+        using_provided_masks = provided_mask_paths is not None
         blender = LayeredGroundBlender(stage)
         blender.bind(
             terrain_prim_path=terrain_prim_path,
             material_path=material_path,
             layers=layers,
             uv_primvar=blend_cfg["uv_primvar"],
+            mask_uv_primvar=blend_cfg.get("mask_uv_primvar", blend_cfg["uv_primvar"]),
             mask_res=int(blend_cfg["mask_res"]),
             base_freq=int(blend_cfg["base_freq"]),
             octaves=int(blend_cfg["octaves"]),
             softness=float(blend_cfg["softness"]),
             coverages=blend_cfg.get("coverages"),
             seed=int(blend_cfg["seed"]),
+            mask_paths=provided_mask_paths,
             masks_dir=blend_cfg.get("masks_dir"),
             name_prefix=blend_cfg.get("name_prefix", "terrain"),
             write_displacement_volume=bool(blend_cfg.get("write_displacement_volume", True)),
-            mask_macro_scale=float(blend_cfg.get("mask_macro_scale", 0.15)),
+            mask_randomize_uv=bool(blend_cfg.get("mask_randomize_uv", not using_provided_masks)),
+            mask_macro_scale=float(blend_cfg.get("mask_macro_scale", 1.0 if using_provided_masks else 0.15)),
             layer_scales=blend_cfg.get("layer_scales"),
         )

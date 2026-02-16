@@ -44,45 +44,56 @@ class LayeredGroundBlender:
         layers,  # list[(mdl_url, sub_id)]
         *,
         uv_primvar: str = "st",
+        mask_uv_primvar: str | None = None,
         mask_res: int = 1024,
         base_freq: int = 6,
         octaves: int = 5,
         softness: float = 0.08,
         coverages=None,  # len = len(layers)-1
         seed: int = 0,
+        mask_paths: list[str] | None = None,
         masks_dir: str | None = None,
         name_prefix: str = "terrain",
         write_displacement_volume: bool = True,
+        mask_randomize_uv: bool = True,
         mask_macro_scale: float = 0.15,     # smaller -> bigger blobs (less repeats). try 0.05..0.3
         layer_scales=None,                  # e.g. [6.0, 8.0, 4.0] (best-effort, depends on MDL inputs)
     ) -> UsdShade.Material:
         if len(layers) < 2:
             raise ValueError("Need at least 2 layers.")
-        if coverages is not None and len(coverages) != len(layers) - 1:
-            raise ValueError("coverages must be len(layers)-1")
+        num_masks = len(layers) - 1
+        if mask_paths is not None:
+            if len(mask_paths) != num_masks:
+                raise ValueError(f"mask_paths must be len(layers)-1 ({num_masks})")
+            mask_paths = [str(p) for p in mask_paths]
+        else:
+            if coverages is not None and len(coverages) != num_masks:
+                raise ValueError("coverages must be len(layers)-1")
 
-        if masks_dir is None:
-            masks_dir = os.path.join(tempfile.gettempdir(), "isaac_ground_blend_masks")
+            if masks_dir is None:
+                masks_dir = os.path.join(tempfile.gettempdir(), "isaac_ground_blend_masks")
 
-        mask_paths = self._generate_blend_masks(
-            out_dir=masks_dir,
-            name_prefix=name_prefix,
-            num_masks=len(layers) - 1,
-            res=mask_res,
-            base_freq=base_freq,
-            octaves=octaves,
-            coverages=coverages,
-            softness=softness,
-            seed=seed,
-        )
+            mask_paths = self._generate_blend_masks(
+                out_dir=masks_dir,
+                name_prefix=name_prefix,
+                num_masks=num_masks,
+                res=mask_res,
+                base_freq=base_freq,
+                octaves=octaves,
+                coverages=coverages,
+                softness=softness,
+                seed=seed,
+            )
 
         mtl = self._create_material(
             material_path=material_path,
             layers=layers,
             mask_paths=mask_paths,
             uv_primvar=uv_primvar,
+            mask_uv_primvar=(mask_uv_primvar or uv_primvar),
             write_displacement_volume=write_displacement_volume,
             seed=seed,
+            mask_randomize_uv=mask_randomize_uv,
             mask_macro_scale=mask_macro_scale,
             layer_scales=layer_scales,
         )
@@ -369,9 +380,11 @@ class LayeredGroundBlender:
         layers,
         mask_paths,
         uv_primvar: str,
+        mask_uv_primvar: str,
         write_displacement_volume: bool,
         *,
         seed: int,
+        mask_randomize_uv: bool,
         mask_macro_scale: float,
         layer_scales,
     ) -> UsdShade.Material:
@@ -385,6 +398,13 @@ class LayeredGroundBlender:
         st_reader.CreateIdAttr("UsdPrimvarReader_float2")
         st_reader.CreateInput("varname", Sdf.ValueTypeNames.Token).Set(uv_primvar)
         st_out = self._get_or_create_output(st_reader, "result", Sdf.ValueTypeNames.Float2)
+
+        mask_uv_out = st_out
+        if mask_uv_primvar != uv_primvar:
+            mask_reader = UsdShade.Shader.Define(self.stage, mtl_path.AppendPath("_maskUvReader"))
+            mask_reader.CreateIdAttr("UsdPrimvarReader_float2")
+            mask_reader.CreateInput("varname", Sdf.ValueTypeNames.Token).Set(mask_uv_primvar)
+            mask_uv_out = self._get_or_create_output(mask_reader, "result", Sdf.ValueTypeNames.Float2)
 
         # Layer shaders + per-layer UV transform (best-effort)
         layer_nodes = []
@@ -435,20 +455,29 @@ class LayeredGroundBlender:
             tex_in = lookup.GetInput("tex") or lookup.CreateInput("tex", Sdf.ValueTypeNames.Asset)
             tex_in.Set(Sdf.AssetPath(mask_paths[i - 1]))
 
-            # IMPORTANT: sample mask in MACRO space (less repetition)
-            # scale < 1 -> larger blobs; plus random rotate/offset per mask
-            mrng = np.random.default_rng(seed + 9000 + (i - 1) * 17)
-            rot = float(mrng.uniform(0.0, 360.0))
-            off = (float(mrng.random()), float(mrng.random()))
-
             ms = float(mask_macro_scale)
-            uv_mask_out = self._make_uv_transform(
-                st_out,
-                mtl_path.AppendPath(f"_MaskUV_{i-1:02d}"),
-                scale=(ms, ms),
-                rotation_deg=rot,
-                translation=off,
-            )
+            if mask_randomize_uv:
+                # For procedural masks, randomizing macro UV breaks obvious repetition.
+                mrng = np.random.default_rng(seed + 9000 + (i - 1) * 17)
+                rot = float(mrng.uniform(0.0, 360.0))
+                off = (float(mrng.random()), float(mrng.random()))
+                uv_mask_out = self._make_uv_transform(
+                    mask_uv_out,
+                    mtl_path.AppendPath(f"_MaskUV_{i-1:02d}"),
+                    scale=(ms, ms),
+                    rotation_deg=rot,
+                    translation=off,
+                )
+            elif abs(ms - 1.0) > 1e-6:
+                uv_mask_out = self._make_uv_transform(
+                    mask_uv_out,
+                    mtl_path.AppendPath(f"_MaskUV_{i-1:02d}"),
+                    scale=(ms, ms),
+                    rotation_deg=0.0,
+                    translation=(0.0, 0.0),
+                )
+            else:
+                uv_mask_out = mask_uv_out
 
             coord_in = lookup.GetInput("coord") or lookup.CreateInput("coord", Sdf.ValueTypeNames.Float2)
             coord_in.ConnectToSource(uv_mask_out)
@@ -478,5 +507,4 @@ class LayeredGroundBlender:
             mtl.CreateVolumeOutput("mdl").ConnectToSource(prev_out)
 
         return mtl
-
 
