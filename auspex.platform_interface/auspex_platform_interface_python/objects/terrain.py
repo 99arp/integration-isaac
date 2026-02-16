@@ -576,7 +576,7 @@ def write_mesh(prim_path, points_u, indices, fcounts, stage, normals=None, displ
         except Exception:
             pass
     if add_uvs:
-        add_planar_uvs_ground(mesh, points_u, stage, tile_size=2.0)
+        add_planar_uvs_ground(mesh, points_u, stage, tile_size=3.5)
     return mesh
 
 

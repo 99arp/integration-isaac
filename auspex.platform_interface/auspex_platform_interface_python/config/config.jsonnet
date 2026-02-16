@@ -230,29 +230,30 @@ local terrain_config = {
     layers: [
       {
         mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Heavy_Moss",
-      },
-      {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-        sub_id: "Mulch_Dry",
+        sub_id: "Ground_Aggregate_Exposed",
       },
       {
         mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
         sub_id: "Ground_Aggregate_Slightly_Mossy",
       },
       {
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
+        sub_id: "Mulch_Wet",
+      },
+      {
         mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Exposed",
+        sub_id: "Ground_Aggregate_Heavy_Moss",
       },
     ],
     uv_primvar: "st",
     mask_res: 1024,
-    base_freq: 6,
-    octaves: 5,
-    softness: 0.08,
-    coverages: [0.28, 0.12, 0.12],
-    seed: 42,
-    mask_macro_scale: 0.15,
+    base_freq: 4,
+    octaves: 4,
+    softness: 0.14,
+    coverages: [0.45, 0.28, 0.16],
+    seed: 117,
+    mask_macro_scale: 0.05,
+    layer_scales: [4.0, 6.5, 3.5, 8.0],
   },
 };
 
@@ -659,7 +660,7 @@ local forest () = {
   pond_grass_prototype_root: "PondGrassPrototypes",
   pond_grass_instancer_path: "PondGrassInstancer",
 
-  grass_density_per_m2: 0.1,
+  grass_density_per_m2: 0.18,
   grass_min_spacing_m: 0.5,
   grass_random_yaw: true,
   grass_jitter_range_m: [0.7, 1.2],
@@ -679,7 +680,7 @@ local forest () = {
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Pampas_Grass.usd",
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Switchgrass.usd"
   ],
-  shrubs_density_per_m2: 0.02,
+  shrubs_density_per_m2: 0.035,
   shrubs_min_spacing_m: 1.5,
   shrubs_random_yaw: true,
   shrubs_jitter_range_m: [0.8, 1.3],
