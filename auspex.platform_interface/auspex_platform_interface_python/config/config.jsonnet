@@ -707,6 +707,18 @@ local forest () = {
 {
   spawn_objects: { on_play: true },
 
+  // Active viewport behavior after agents are spawned.
+  startup_view: {
+    // If true, focuses the startup viewport on the configured target on PLAY.
+    focus_on_play: true,
+    // Optional explicit prim path to frame (highest priority), e.g. "/World/Drones/Drone_1".
+    target_prim_path: "/World/Drones/Drone_1",
+    // Optional object name under /World/*, e.g. "Drone_1". If null, falls back to first spawned drone.
+    target_name: null,
+    // Optional override of the perspective camera prim path.
+    perspective_camera_path: "/OmniverseKit_Persp",
+  },
+
   // Global physics rate (Hz). Used by spawner to configure both Pegasus
   // world (physics_dt = 1/physics_hz) and the PhysX scene timestep.
   physics_hz: physics_hz,

@@ -16,6 +16,7 @@ from .objects.vegetation.forest_config import forest_config_from_dict
 from .utils.physics import setup_physics
 from .utils.position_helper import ensure_terrain_collider
 from .utils.scene_cache import SceneCache, compute_scene_cache_key, resolve_cache_dir
+from .utils.startup_view import focus_startup_view_on_target
 
 import rclpy
 import omni.kit.app
@@ -55,6 +56,7 @@ class Spawner:
         self._scene_cache = SceneCache(cache_dir=cache_dir, key=cache_key, enabled=cache_enabled)
         self._force_rebuild = False
         self.spawned_drones = self._drone_spawner.spawned
+        self._startup_view_cfg = self.config.get("startup_view", {}) or {}
         self._ctx = None
         try:
             rclpy.init()
@@ -218,6 +220,13 @@ class Spawner:
         self._save_scene_cache_if_needed(used_cache)
 
         await self.spawn_drones()
+        await omni.kit.app.get_app().next_update_async()
+        focus_startup_view_on_target(
+            spawned_drones=self.spawned_drones,
+            startup_view_cfg=self._startup_view_cfg,
+            warn_fn=warn,
+            info_fn=info,
+        )
         # self._ctx = self._build_ctx()
         # await self.spawn_people()
         # await self.spawn_carters()

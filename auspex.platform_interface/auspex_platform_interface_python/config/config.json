@@ -774,6 +774,12 @@
       "dir": "cache",
       "enabled": true
    },
+   "startup_view": {
+      "focus_on_play": true,
+      "perspective_camera_path": "/OmniverseKit_Persp",
+      "target_name": null,
+      "target_prim_path": null
+   },
    "spawn_objects": {
       "on_play": true
    }
