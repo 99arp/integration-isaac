@@ -201,7 +201,7 @@ local terrain_config = {
   prim_path: "/World/Terrain",
   material_path: "/World/Looks/TerrainMaterial",
   // meters per texture repeat for terrain UV primvar generation
-  ground_uv_tile_size_m: 4.8,
+  ground_uv_tile_size_m: 4.4,
   ground_materials: [
     {
       name: "MulchDry",
@@ -238,8 +238,8 @@ local terrain_config = {
     name_prefix: "terrain",
     layers: [
       {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-        sub_id: "Mulch_Dry",
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+        sub_id: "Ground_Aggregate_Exposed",
       },
       {
         mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
@@ -250,8 +250,8 @@ local terrain_config = {
         sub_id: "Ground_Aggregate_Slightly_Mossy",
       },
       {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-        sub_id: "Mulch_Sun",
+        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+        sub_id: "Ground_Aggregate_Heavy_Moss",
       },
     ],
     uv_primvar: "st",
@@ -259,10 +259,10 @@ local terrain_config = {
     base_freq: 3,
     octaves: 5,
     softness: 0.12,
-    coverages: [0.30, 0.18, 0.10],
+    coverages: [0.24, 0.14, 0.08],
     seed: 117,
     mask_macro_scale: 1.0,
-    layer_scales: [2.2, 2.8, 3.2, 1.9],
+    layer_scales: [2.6, 2.2, 3.4, 3.8],
   },
 };
 

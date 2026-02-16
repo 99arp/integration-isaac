@@ -296,6 +296,15 @@ def _normalize01(arr: np.ndarray) -> np.ndarray:
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 
+def _remap01(arr: np.ndarray, lo: float, hi: float, gamma: float = 1.0) -> np.ndarray:
+    a = np.asarray(arr, dtype=np.float32)
+    x = (a - float(lo)) / max(float(hi) - float(lo), 1e-6)
+    x = np.clip(x, 0.0, 1.0)
+    if abs(float(gamma) - 1.0) > 1e-6:
+        x = np.power(x, float(gamma))
+    return x.astype(np.float32)
+
+
 def _smooth01(mask01: np.ndarray, sigma_px: float) -> np.ndarray:
     m = np.asarray(mask01, dtype=np.float32)
     if sigma_px <= 0.0 or gaussian_filter is None:
@@ -347,9 +356,15 @@ def _build_terrain_driven_blend_masks(
     xm = xx * sx
     ym = yy * sy
     seedf = float(seed)
-    noise = np.sin(xm * 0.021 + seedf * 0.71) * np.cos(ym * 0.017 - seedf * 0.37)
-    noise01 = (noise * 0.5 + 0.5).astype(np.float32)
+    noise_l = np.sin(xm * 0.018 + seedf * 0.71) * np.cos(ym * 0.015 - seedf * 0.37)
+    noise_m = np.sin(xm * 0.052 + seedf * 1.17) * np.cos(ym * 0.047 - seedf * 0.91)
+    noise_f = np.sin(xm * 0.110 + seedf * 0.43) * np.cos(ym * 0.096 - seedf * 1.29)
+    noise_l01 = (noise_l * 0.5 + 0.5).astype(np.float32)
+    noise_m01 = (noise_m * 0.5 + 0.5).astype(np.float32)
+    noise_f01 = (noise_f * 0.5 + 0.5).astype(np.float32)
+    noise01 = np.clip(0.58 * noise_l01 + 0.30 * noise_m01 + 0.12 * noise_f01, 0.0, 1.0)
     noise_alt = np.roll(noise01, shift=max(1, int(round(W * 0.037))), axis=1)
+    detail_breakup = np.clip(0.55 + 0.45 * noise_f01, 0.0, 1.0)
 
     low01 = np.clip((0.55 - h01) / 0.55, 0.0, 1.0)
     high01 = np.clip((h01 - 0.45) / 0.55, 0.0, 1.0)
@@ -357,28 +372,35 @@ def _build_terrain_driven_blend_masks(
 
     masks = []
 
-    # layer0 -> layer1 : wetter lowlands / near-river transition
-    m0 = np.clip(0.70 * wet + 0.30 * (low01 * flat01), 0.0, 1.0)
-    m0 *= (0.75 + 0.25 * noise01)
-    masks.append(_smooth01(m0, sigma_px=2.0))
+    # layer0 -> layer1 : wetter lowlands / near-river transition (higher contrast)
+    m0 = np.clip(0.82 * wet + 0.18 * (low01 * flat01), 0.0, 1.0)
+    m0 *= (0.84 + 0.16 * noise_m01)
+    m0 = _remap01(m0, lo=0.18, hi=0.82, gamma=0.92)
+    m0 *= (0.82 + 0.18 * detail_breakup)
+    masks.append(_smooth01(m0, sigma_px=1.2))
 
     if num_masks >= 2:
-        # layer1 -> layer2 : moderate slope/height breakup with softer transitions
-        m1 = np.clip((flat01 ** 1.3) * (0.40 + 0.60 * mid01) * (1.0 - 0.35 * wet), 0.0, 1.0)
-        m1 *= (0.70 + 0.30 * (1.0 - noise01))
-        masks.append(_smooth01(m1, sigma_px=1.8))
+        # layer1 -> layer2 : moderate slope/height breakup
+        m1 = np.clip((flat01 ** 1.15) * (0.32 + 0.68 * mid01) * (1.0 - 0.45 * wet), 0.0, 1.0)
+        m1 *= (0.72 + 0.28 * (1.0 - noise_m01))
+        m1 = _remap01(m1, lo=0.24, hi=0.84, gamma=1.08)
+        m1 *= (0.84 + 0.16 * np.roll(detail_breakup, shift=max(1, int(round(H * 0.021))), axis=0))
+        masks.append(_smooth01(m1, sigma_px=1.15))
 
     if num_masks >= 3:
         # layer2 -> layer3 : drier exposed patches (higher + steeper + away from wet areas)
-        m2 = np.clip((0.55 * high01 + 0.45 * steep01) * (1.0 - 0.65 * wet), 0.0, 1.0)
+        m2 = np.clip((0.60 * high01 + 0.40 * steep01) * (1.0 - 0.75 * wet), 0.0, 1.0)
         m2 *= (0.70 + 0.30 * noise_alt)
-        masks.append(_smooth01(m2, sigma_px=1.8))
+        m2 = _remap01(m2, lo=0.30, hi=0.88, gamma=0.95)
+        m2 *= (0.80 + 0.20 * detail_breakup)
+        masks.append(_smooth01(m2, sigma_px=1.0))
 
     for i in range(len(masks), num_masks):
         shift = max(1, 11 * (i + 1))
         axis = i % 2
-        mk = np.roll(noise01, shift=shift, axis=axis)
-        masks.append(_smooth01(mk, sigma_px=1.2 + 0.25 * float(i % 3)))
+        mk = np.roll(detail_breakup, shift=shift, axis=axis)
+        mk = _remap01(mk, lo=0.24, hi=0.86, gamma=1.0)
+        masks.append(_smooth01(mk, sigma_px=0.9 + 0.2 * float(i % 3)))
 
     return [np.clip(m, 0.0, 1.0).astype(np.float32) for m in masks[:num_masks]]
 
