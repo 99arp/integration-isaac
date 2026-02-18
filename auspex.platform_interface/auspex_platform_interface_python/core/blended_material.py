@@ -389,6 +389,8 @@ class LayeredGroundBlender:
         layer_scales,
     ) -> UsdShade.Material:
         mtl_path = Sdf.Path(material_path)
+        if self.stage.GetPrimAtPath(mtl_path).IsValid():
+            self.stage.RemovePrim(mtl_path)
         mtl = UsdShade.Material.Define(self.stage, mtl_path)
 
         rng = np.random.default_rng(seed)
@@ -423,11 +425,8 @@ class LayeredGroundBlender:
             else:
                 s = float(layer_scales[i]) if i < len(layer_scales) else float(layer_scales[-1])
 
-            # try setting common param names (float or float2)
-            self._set_if_exists(sh, ["texture_scale", "textureScale", "tiling", "uv_scale", "UV_Scale", "scale"], s)
-            self._set_if_exists(sh, ["texture_scale_uv", "uvScale", "uv_scale_xy"], (s, s))
-            self._set_if_exists(sh, ["texture_scale_u", "scale_u", "u_scale"], s)
-            self._set_if_exists(sh, ["texture_scale_v", "scale_v", "v_scale"], s)
+            # Keep MDL defaults and drive scale via explicit UV transform.
+            # Some materials expose similarly named inputs that are not pure UV scale.
 
             # build a per-layer UV transform and connect it if possible
             rot = float(rng.uniform(0.0, 360.0))
@@ -507,4 +506,3 @@ class LayeredGroundBlender:
             mtl.CreateVolumeOutput("mdl").ConnectToSource(prev_out)
 
         return mtl
-

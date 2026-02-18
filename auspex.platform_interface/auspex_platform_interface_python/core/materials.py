@@ -223,14 +223,26 @@ def create_preview_surface_material(
         return material
 
 
-def create_mdl_material(stage, mtl_path: str, mdl_url: str, sub_id: str) -> UsdShade.Material:
+def create_mdl_material(
+    stage,
+    mtl_path: str,
+    mdl_url: str,
+    sub_id: str,
+    *,
+    force_recreate: bool = False,
+) -> UsdShade.Material:
     """
     mtl_path: where the Material prim will live (e.g. "/World/Looks/MulchWet")
     mdl_url:  path to the .mdl (can be omniverse://... or local)
     sub_id:   the material name *inside* the mdl (sourceAsset:subIdentifier)
     """
-    # Create only if missing
-    if not stage.GetPrimAtPath(mtl_path).IsValid():
+    prim = stage.GetPrimAtPath(mtl_path)
+    if force_recreate and prim.IsValid():
+        stage.RemovePrim(Sdf.Path(mtl_path))
+        prim = stage.GetPrimAtPath(mtl_path)
+
+    # Create if missing
+    if not prim.IsValid():
         ok, _ = omni.kit.commands.execute(
             "CreateMdlMaterialPrimCommand",
             mtl_url=mdl_url,

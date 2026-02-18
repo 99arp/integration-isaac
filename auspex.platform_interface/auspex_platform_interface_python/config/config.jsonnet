@@ -194,6 +194,8 @@ local terrain_config = {
   // Edge falloff disabled by default to avoid edge "skirt-like" deformation.
   edge_falloff_m: 0.0,
   edge_falloff_power: 1.6,
+  // Smooth DEM steps that can appear as concentric contour artifacts.
+  terrain_smooth_sigma_px: 1.6,
   // edge_falloff_elevation_m: 0.0, // optional override (defaults to min elevation)
   dem_type: "COP30",
   ot_api_key: "68cf219537c227f22ffb6b94b9ba34f4",
@@ -201,7 +203,7 @@ local terrain_config = {
   prim_path: "/World/Terrain",
   material_path: "/World/Looks/TerrainMaterial",
   // meters per texture repeat for terrain UV primvar generation
-  ground_uv_tile_size_m: 4.4,
+  ground_uv_tile_size_m: 10.0,
   // Material catalog for terrain blending. Define each MDL once here.
   ground_materials: [
     {
@@ -217,10 +219,10 @@ local terrain_config = {
       sub_id: "Ground_Aggregate_Slightly_Mossy",
     },
     {
-      name: "MulchWet",
-      path: "/World/Looks/MulchWet",
-      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-      sub_id: "Mulch_Wet",
+      name: "SoilRocky",
+      path: "/World/Looks/SoilRocky",
+      mdl_url: "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/Base/Natural/Soil_Rocky.mdl",
+      sub_id: "Soil_Rocky",
     },
     {
       name: "GroundAggHeavyMoss",
@@ -231,10 +233,16 @@ local terrain_config = {
   ],
   ground_blend: {
     // Blend recipe references material names from ground_materials above.
+    // Terrain masks come from height/slope/river in objects/terrain.py.
+    use_terrain_masks: true,
+    mask_uv_primvar: "terrain_mask_uv",
+    mask_randomize_uv: false,
+    masks_dir: "terrain_blend_masks",
+    name_prefix: "terrain",
     layers: [
       "GroundAggExposed",
       "GroundAggSlightMoss",
-      "MulchWet",
+      "SoilRocky",
       "GroundAggHeavyMoss",
     ],
     uv_primvar: "st",
@@ -242,10 +250,13 @@ local terrain_config = {
     base_freq: 3,
     octaves: 5,
     softness: 0.12,
-    coverages: [0.26, 0.16, 0.09],
+    // per-mask coverage for layers 1..N-1:
+    // [GroundAggSlightMoss, SoilRocky, GroundAggHeavyMoss]
+    coverages: [0.26, 0.26, 0.12],
     seed: 117,
     mask_macro_scale: 1.0,
-    layer_scales: [0.6, 0.95, 1.45, 2.1],
+    layer_scales: [1.0, 1.2, 1.4, 1.8],
+    write_displacement_volume: false,
   },
 };
 

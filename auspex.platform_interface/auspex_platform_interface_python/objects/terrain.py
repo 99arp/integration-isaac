@@ -795,6 +795,7 @@ class TerrainConfig:
     edge_falloff_m: float = 0.0
     edge_falloff_power: float = 1.5
     edge_falloff_elevation_m: float | None = None
+    terrain_smooth_sigma_px: float = 1.6
     ground_uv_tile_size_m: float = 3.5
 
 
@@ -831,6 +832,7 @@ def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
         edge_falloff_power=float(d.get("edge_falloff_power", 1.5)),
         edge_falloff_elevation_m=(None if d.get("edge_falloff_elevation_m") is None
                                   else float(d.get("edge_falloff_elevation_m"))),
+        terrain_smooth_sigma_px=float(d.get("terrain_smooth_sigma_px", 1.6)),
         ground_uv_tile_size_m=float(d.get("ground_uv_tile_size_m", 3.5)),
     )
 
@@ -914,6 +916,9 @@ def generate_terrain(config: dict) -> None:
         power=config.edge_falloff_power,
         edge_elevation_m=config.edge_falloff_elevation_m,
     )
+    if config.terrain_smooth_sigma_px > 0.0 and gaussian_filter is not None:
+        # Smooth quantized DEM steps that appear as contour-like rings.
+        Z = gaussian_filter(Z.astype(np.float32), sigma=float(config.terrain_smooth_sigma_px)).astype(np.float32)
     
     H_0, W_0 = Z.shape
     info(f"Final DEM size: {W_0} x {H_0} pixels")

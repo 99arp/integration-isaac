@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 from ..objects.terrain import generate_terrain
 from ..utils.terminal_logger import warn
@@ -46,7 +47,7 @@ class GPSSceneBuilder:
             if name in material_map:
                 raise ValueError(f"Duplicate ground material name '{name}'.")
 
-            create_mdl_material(stage, mtl_path, mdl_url, sub_id)
+            create_mdl_material(stage, mtl_path, mdl_url, sub_id, force_recreate=True)
             material_map[name] = (mdl_url, sub_id)
 
         blend_cfg = config["ground_blend"]
@@ -78,15 +79,22 @@ class GPSSceneBuilder:
         provided_mask_paths = None
         num_masks = max(0, len(layers) - 1)
         if bool(blend_cfg.get("use_terrain_masks", False)) and num_masks > 0:
+            base_dir = Path(__file__).resolve().parent.parent
+            temp_output_dir = config.get("temp_output_dir")
+            if temp_output_dir:
+                temp_output_dir = str(temp_output_dir)
+                if not os.path.isabs(temp_output_dir):
+                    temp_output_dir = str((base_dir / temp_output_dir).resolve())
+
             masks_dir = blend_cfg.get("masks_dir")
             if not masks_dir:
-                temp_output_dir = config.get("temp_output_dir")
                 if temp_output_dir:
                     masks_dir = os.path.join(str(temp_output_dir), "terrain_blend_masks")
             if masks_dir and not os.path.isabs(str(masks_dir)):
-                temp_output_dir = config.get("temp_output_dir")
                 if temp_output_dir:
-                    masks_dir = os.path.join(str(temp_output_dir), str(masks_dir))
+                    masks_dir = str((Path(temp_output_dir) / str(masks_dir)).resolve())
+                else:
+                    masks_dir = str((base_dir / str(masks_dir)).resolve())
             if masks_dir:
                 name_prefix = str(blend_cfg.get("name_prefix", "terrain"))
                 candidate = [
