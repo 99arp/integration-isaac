@@ -25,38 +25,55 @@ class GPSSceneBuilder:
         lon = config["lon"]
         self._log(f"Loaded GPS scene with latitude: {lat}, longitude: {lon}")
 
-        materials_cfg = config["ground_materials"]
+        materials_cfg = config.get("ground_materials") or []
+        if not materials_cfg:
+            raise ValueError("config.ground_materials must contain at least one material entry.")
 
-        material_map = {}
-        for m in materials_cfg:
-            mdl_url = m.get("mdl_url")
-            sub_id = m.get("sub_id")
-            mtl_path = m.get("path") or m.get("mtl_path") or m.get("material_path")
-            name = m.get("name")
+        material_map: dict[str, tuple[str, str]] = {}
+        for i, m in enumerate(materials_cfg):
+            if not isinstance(m, dict):
+                raise ValueError(f"config.ground_materials[{i}] must be an object.")
+
+            name = str(m.get("name") or "").strip()
+            mdl_url = str(m.get("mdl_url") or "").strip()
+            sub_id = str(m.get("sub_id") or "").strip()
+            mtl_path = str(m.get("path") or m.get("mtl_path") or m.get("material_path") or "").strip()
+
+            if not name or not mdl_url or not sub_id or not mtl_path:
+                raise ValueError(
+                    f"config.ground_materials[{i}] must define non-empty name/path/mdl_url/sub_id."
+                )
+            if name in material_map:
+                raise ValueError(f"Duplicate ground material name '{name}'.")
+
             create_mdl_material(stage, mtl_path, mdl_url, sub_id)
-            if name:
-                material_map[name] = (mdl_url, sub_id)
+            material_map[name] = (mdl_url, sub_id)
 
         blend_cfg = config["ground_blend"]
 
-        layer_entries = blend_cfg["layers"]
+        layer_entries = blend_cfg.get("layers") or []
+        if not layer_entries:
+            raise ValueError("config.ground_blend.layers must contain at least one material name.")
 
         layers = []
+        missing = []
         for entry in layer_entries:
-            if isinstance(entry, (list, tuple)) and len(entry) >= 2:
-                layers.append((entry[0], entry[1]))
-                continue
-            if isinstance(entry, str) and entry in material_map:
-                layers.append(material_map[entry])
-                continue
-            if isinstance(entry, dict):
-                if "material" in entry and entry["material"] in material_map:
-                    layers.append(material_map[entry["material"]])
-                    continue
-                mdl_url = entry.get("mdl_url")
-                sub_id = entry.get("sub_id")
-                if mdl_url and sub_id:
-                    layers.append((mdl_url, sub_id))
+            if not isinstance(entry, str):
+                raise ValueError(
+                    "config.ground_blend.layers must contain material names (strings) only."
+                )
+            pair = material_map.get(entry)
+            if pair is None:
+                missing.append(entry)
+            else:
+                layers.append(pair)
+
+        if missing:
+            available = ", ".join(sorted(material_map.keys()))
+            missing_list = ", ".join(missing)
+            raise ValueError(
+                f"Unknown ground_blend layer name(s): {missing_list}. Available ground_materials: {available}"
+            )
 
         provided_mask_paths = None
         num_masks = max(0, len(layers) - 1)

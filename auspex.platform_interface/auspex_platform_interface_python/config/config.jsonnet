@@ -202,12 +202,19 @@ local terrain_config = {
   material_path: "/World/Looks/TerrainMaterial",
   // meters per texture repeat for terrain UV primvar generation
   ground_uv_tile_size_m: 4.4,
+  // Material catalog for terrain blending. Define each MDL once here.
   ground_materials: [
     {
-      name: "MulchDry",
-      path: "/World/Looks/MulchDry",
-      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-      sub_id: "Mulch_Dry",
+      name: "GroundAggExposed",
+      path: "/World/Looks/GroundAggExposed",
+      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+      sub_id: "Ground_Aggregate_Exposed",
+    },
+    {
+      name: "GroundAggSlightMoss",
+      path: "/World/Looks/GroundAggSlightMoss",
+      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
+      sub_id: "Ground_Aggregate_Slightly_Mossy",
     },
     {
       name: "MulchWet",
@@ -216,43 +223,19 @@ local terrain_config = {
       sub_id: "Mulch_Wet",
     },
     {
-      name: "MulchSun",
-      path: "/World/Looks/MulchSun",
-      mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-      sub_id: "Mulch_Sun",
-    },
-    {
-      name: "Leaves",
-      path: "/World/Looks/Leaves",
+      name: "GroundAggHeavyMoss",
+      path: "/World/Looks/GroundAggHeavyMoss",
       mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-      sub_id: "ground_leaves_green",
+      sub_id: "Ground_Aggregate_Heavy_Moss",
     },
   ],
   ground_blend: {
-    // When enabled, masks are derived from terrain shape (height/slope/river)
-    // and written under temp_output_dir/terrain_blend_masks.
-    use_terrain_masks: true,
-    mask_uv_primvar: "terrain_mask_uv",
-    mask_randomize_uv: false,
-    masks_dir: "terrain_blend_masks",
-    name_prefix: "terrain",
+    // Blend recipe references material names from ground_materials above.
     layers: [
-      {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Exposed",
-      },
-      {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-        sub_id: "Mulch_Wet",
-      },
-      {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Slightly_Mossy",
-      },
-      {
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Heavy_Moss",
-      },
+      "GroundAggExposed",
+      "GroundAggSlightMoss",
+      "MulchWet",
+      "GroundAggHeavyMoss",
     ],
     uv_primvar: "st",
     mask_res: 1024,
