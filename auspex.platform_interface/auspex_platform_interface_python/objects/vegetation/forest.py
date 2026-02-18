@@ -325,10 +325,11 @@ class Forest:
             sampler = TerrainSampler(A, B, C, areas)
             area_m2 = sampler.total_area
             target = int(cfg.canopy_density_per_m2 * area_m2)
-
-            # change this to max later
-            target = min(10000, target)
-            warn(f"Sampling {target} trees over area {area_m2:.2f} m^2")
+            target = min(max(0, int(cfg.canopy_max_instances)), target)
+            warn(
+                f"Sampling {target} trees over area {area_m2:.2f} m^2 "
+                f"(canopy_max_instances={int(cfg.canopy_max_instances)})"
+            )
 
             # sample points
             P = _sample_and_filter_points(

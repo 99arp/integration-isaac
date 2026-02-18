@@ -34,6 +34,7 @@ class ForestConfig:
     canopy_min_spacing_m: float = 4.0
     canopy_random_yaw: bool = False
     canopy_jitter_range: Tuple[float, float] = (0.85, 1.15)
+    canopy_max_instances: int = 10_000
 
     max_slope_deg: float = 89.9
     tile_target_count: int = 100_000
@@ -282,6 +283,7 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         canopy_min_spacing_m=float(d.get("canopy_min_spacing_m", 4.0)),
         canopy_random_yaw=bool(d.get("canopy_random_yaw", False)),
         canopy_jitter_range=jitter,
+        canopy_max_instances=int(d.get("canopy_max_instances", 10_000)),
         max_slope_deg=float(d.get("max_slope_deg", 89.9)),
         tile_target_count=int(d.get("tile_target_count", 100_000)),
         oversample_factor=float(d.get("oversample_factor", 1.6)),
