@@ -612,7 +612,7 @@ local forest () = {
   canopy_density_per_m2: 0.5, // higher = denser
   canopy_max_instances: 50000, // hard cap on spawned canopy trees
   canopy_min_spacing_m: 2.0, // lower = more clumping
-  canopy_random_yaw: false,
+  canopy_random_yaw: true,
   canopy_jitter_range_m: [0.3, 1.15],
   canopy_height_range_m: [10, 30],
 
