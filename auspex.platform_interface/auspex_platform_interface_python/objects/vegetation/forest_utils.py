@@ -101,7 +101,18 @@ def define_prototypes(stage: Usd.Stage, root_path: str, assets: Tuple[str, ...],
         prim.GetPayloads().AddPayload(asset)   # <-- key change
         prim.Load()                            # <-- ensure it loads now
         s = compute_proto_scale(stage_mpu_val, asset, height_range_m=None) * float(scale_multiplier)
-        UsdGeom.XformCommonAPI(prim).SetScale(Gf.Vec3f(s, s, s))
+        xformable = UsdGeom.Xformable(prim)
+        scale_op = None
+        for op in xformable.GetOrderedXformOps():
+            if op.GetOpType() == UsdGeom.XformOp.TypeScale:
+                scale_op = op
+                break
+        if scale_op is None:
+            scale_op = xformable.AddScaleOp(UsdGeom.XformOp.PrecisionFloat)
+        if scale_op.GetPrecision() == UsdGeom.XformOp.PrecisionDouble:
+            scale_op.Set(Gf.Vec3d(s, s, s))
+        else:
+            scale_op.Set(Gf.Vec3f(s, s, s))
         proto_paths.append(p)
 
     stage.Load(Sdf.Path(root_path))            # belt + suspenders
@@ -172,4 +183,3 @@ def mask_min_spacing_cell(P: np.ndarray, cell_size: float) -> np.ndarray:
     keep = np.zeros(len(P), dtype=bool)
     keep[keep_idx] = True
     return keep
-

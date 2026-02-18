@@ -31,6 +31,62 @@ def _cap_points(P: np.ndarray, target: int) -> np.ndarray:
     return P
 
 
+def _ensure_target_covers_models(label: str, target: int, max_instances: int, models) -> int:
+    model_count = len(models) if models else 0
+    if model_count <= 0:
+        return target
+    if int(max_instances) < model_count:
+        warn(
+            f"[Forest] {label} cannot guarantee all models: "
+            f"max_instances={int(max_instances)} < models={model_count}"
+        )
+        return target
+    if target < model_count:
+        warn(f"[Forest] {label} target raised from {target} to {model_count} to cover all models")
+        return model_count
+    return target
+
+
+def _top_up_points_for_models(
+    P: np.ndarray,
+    *,
+    required: int,
+    sampler: TerrainSampler,
+    oversample: float,
+    glades,
+    ponds,
+    exclude_glade_rings: bool = False,
+    glade_ring_width_m: float = 0.0,
+    attempts: int = 3,
+) -> np.ndarray:
+    if required <= 0 or len(P) >= required:
+        return P
+
+    out = P
+    for _ in range(max(1, int(attempts))):
+        if len(out) >= required:
+            break
+        need = required - len(out)
+        extra_target = max(need * 3, need + 16)
+        P_extra = _sample_and_filter_points(
+            sampler,
+            extra_target,
+            max(float(oversample), 2.0),
+            glades,
+            ponds,
+            0.0,  # relaxed spacing so we can place at least one per model
+            exclude_glade_rings=exclude_glade_rings,
+            glade_ring_width_m=glade_ring_width_m,
+        )
+        if len(P_extra) == 0:
+            continue
+        out = P_extra if len(out) == 0 else np.concatenate([out, P_extra], axis=0)
+
+    if len(out) > required:
+        out = _cap_points(out, required)
+    return out
+
+
 def _sample_and_filter_points(
     sampler: TerrainSampler,
     target: int,
@@ -307,6 +363,9 @@ class Forest:
             if cfg.grass_models and cfg.grass_density_per_m2 > 0:
                 target_grass = int(cfg.grass_density_per_m2 * area_m2)
                 target_grass = min(int(cfg.grass_max_instances), max(0, target_grass))
+                target_grass = _ensure_target_covers_models(
+                    "grass", target_grass, int(cfg.grass_max_instances), cfg.grass_models
+                )
 
                 if target_grass <= 0:
                     warn("[Forest] grass skipped: target count is zero")
@@ -326,6 +385,23 @@ class Forest:
                         glade_ring_width_m=cfg.glade_grass_ring_width_m,
                     )
                     P_grass = _cap_points(P_grass, target_grass)
+                    required_grass = len(cfg.grass_models)
+                    if len(P_grass) < required_grass:
+                        P_grass = _top_up_points_for_models(
+                            P_grass,
+                            required=required_grass,
+                            sampler=sampler,
+                            oversample=cfg.oversample_factor,
+                            glades=cfg.glades,
+                            ponds=cfg.ponds,
+                            exclude_glade_rings=True,
+                            glade_ring_width_m=cfg.glade_grass_ring_width_m,
+                        )
+                    if len(P_grass) < required_grass:
+                        warn(
+                            f"[Forest] grass has {len(P_grass)} valid points for {required_grass} models; "
+                            "some models may be absent."
+                        )
 
                     if len(P_grass) > 0:
                         inst_path, proto_paths, proto_idx = _spawn_with_models(
@@ -338,6 +414,7 @@ class Forest:
                             jitter_range=cfg.grass_jitter_range,
                             random_yaw=cfg.grass_random_yaw,
                             balance_indices=True,
+                            scale_multiplier=cfg.grass_scale_multiplier,
                         )
                         _log_proto_counts("grass", proto_idx, proto_paths)
                         warn(
@@ -350,6 +427,9 @@ class Forest:
             if cfg.shrubs_models and cfg.shrubs_density_per_m2 > 0:
                 target_shrubs = int(cfg.shrubs_density_per_m2 * area_m2)
                 target_shrubs = min(int(cfg.shrubs_max_instances), max(0, target_shrubs))
+                target_shrubs = _ensure_target_covers_models(
+                    "shrubs", target_shrubs, int(cfg.shrubs_max_instances), cfg.shrubs_models
+                )
 
                 if target_shrubs <= 0:
                     warn("[Forest] shrubs skipped: target count is zero")
@@ -369,6 +449,23 @@ class Forest:
                         glade_ring_width_m=cfg.glade_grass_ring_width_m,
                     )
                     P_shrub = _cap_points(P_shrub, target_shrubs)
+                    required_shrubs = len(cfg.shrubs_models)
+                    if len(P_shrub) < required_shrubs:
+                        P_shrub = _top_up_points_for_models(
+                            P_shrub,
+                            required=required_shrubs,
+                            sampler=sampler,
+                            oversample=cfg.oversample_factor,
+                            glades=cfg.glades,
+                            ponds=cfg.ponds,
+                            exclude_glade_rings=True,
+                            glade_ring_width_m=cfg.glade_grass_ring_width_m,
+                        )
+                    if len(P_shrub) < required_shrubs:
+                        warn(
+                            f"[Forest] shrubs has {len(P_shrub)} valid points for {required_shrubs} models; "
+                            "some models may be absent."
+                        )
 
                     if len(P_shrub) > 0:
                         inst_path, proto_paths, proto_idx = _spawn_with_models(
@@ -381,6 +478,7 @@ class Forest:
                             jitter_range=cfg.shrubs_jitter_range,
                             random_yaw=cfg.shrubs_random_yaw,
                             balance_indices=True,
+                            scale_multiplier=cfg.shrubs_scale_multiplier,
                         )
                         _log_proto_counts("shrubs", proto_idx, proto_paths)
                         warn(f"[Forest] spawned {len(P_shrub)}/{target_shrubs} shrubs at {inst_path}")
@@ -468,6 +566,7 @@ class Forest:
                         jitter_range=cfg.glade_grass_jitter_range,
                         random_yaw=cfg.glade_grass_random_yaw,
                         balance_indices=True,
+                        scale_multiplier=cfg.glade_grass_scale_multiplier,
                     )
                     _log_proto_counts("glade grass", proto_idx, proto_paths)
                     warn(
@@ -498,6 +597,7 @@ class Forest:
                             jitter_range=cfg.pond_grass_jitter_range,
                             random_yaw=cfg.pond_grass_random_yaw,
                             balance_indices=True,
+                            scale_multiplier=cfg.pond_grass_scale_multiplier,
                         )
                         _log_proto_counts("pond grass", proto_idx, proto_paths)
                         warn(

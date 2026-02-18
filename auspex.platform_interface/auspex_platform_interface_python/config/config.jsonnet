@@ -637,6 +637,7 @@ local forest () = {
   glade_grass_max_instances: 5000,
   glade_grass_prototype_root: "GladeGrassPrototypes",
   glade_grass_instancer_path: "GladeGrassInstancer",
+  glade_grass_scale_multiplier: 1.0,
   glade_material_mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
   glade_material_sub_id: "Mulch_Wet",
   glade_material_path: "/World/Looks/GladeMulchWet",
@@ -662,6 +663,7 @@ local forest () = {
   pond_grass_max_instances: 5000,
   pond_grass_prototype_root: "PondGrassPrototypes",
   pond_grass_instancer_path: "PondGrassInstancer",
+  pond_grass_scale_multiplier: 1.0,
 
   grass_density_per_m2: 0.18,
   grass_min_spacing_m: 0.5,
@@ -670,6 +672,7 @@ local forest () = {
   grass_max_instances: 12000,
   grass_prototype_root: "GrassPrototypes",
   grass_instancer_path: "GrassInstancer",
+  grass_scale_multiplier: 0.01,
 
   tree_models: [
     // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Eastern_Hemlock.usd",
@@ -681,9 +684,9 @@ local forest () = {
     // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Red_Ash.usd",
   ],
   grass_models: [
-    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Prairie_Dropseed.usd",
-    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Pampas_Grass.usd",
-    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Switchgrass.usd"
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Grass_Short_A.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Grass_Short_B.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Grass_Trimmed_A.usd"
   ],
   shrubs_density_per_m2: 0.035,
   shrubs_min_spacing_m: 1.5,
@@ -692,6 +695,7 @@ local forest () = {
   shrubs_max_instances: 4000,
   shrubs_prototype_root: "ShrubPrototypes",
   shrubs_instancer_path: "ShrubInstancer",
+  shrubs_scale_multiplier: 1.0,
   debris_models: [],
   debris_cluster_density_per_m2: 0.0006,
   debris_cluster_radius_m: 2.0,
@@ -705,7 +709,10 @@ local forest () = {
   debris_instancer_path: "DebrisInstancer",
   shrubs_model: [
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Meadowlark.usd",
-    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Privet.usd"
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Privet.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Prairie_Dropseed.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Pampas_Grass.usd",
+    "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Switchgrass.usd"
   ]
 };
 

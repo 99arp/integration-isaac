@@ -55,6 +55,7 @@ class ForestConfig:
     glade_grass_max_instances: int = 5000
     glade_grass_prototype_root: str = "GladeGrassPrototypes"
     glade_grass_instancer_path: str = "GladeGrassInstancer"
+    glade_grass_scale_multiplier: float = 1.0
     glade_material_mdl_url: str = "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl"
     glade_material_sub_id: str = "Mulch_Wet"
     glade_material_path: str = "/World/Looks/GladeMulchWet"
@@ -79,6 +80,7 @@ class ForestConfig:
     pond_grass_max_instances: int = 5000
     pond_grass_prototype_root: str = "PondGrassPrototypes"
     pond_grass_instancer_path: str = "PondGrassInstancer"
+    pond_grass_scale_multiplier: float = 1.0
     pond_grass_models: List[str] = field(default_factory=list)
     grass_density_per_m2: float = 0.0
     grass_min_spacing_m: float = 0.5
@@ -87,6 +89,7 @@ class ForestConfig:
     grass_max_instances: int = 12000
     grass_prototype_root: str = "GrassPrototypes"
     grass_instancer_path: str = "GrassInstancer"
+    grass_scale_multiplier: float = 1.0
     shrubs_models: List[str] = field(default_factory=list)
     shrubs_density_per_m2: float = 0.0
     shrubs_min_spacing_m: float = 1.5
@@ -95,6 +98,7 @@ class ForestConfig:
     shrubs_max_instances: int = 4000
     shrubs_prototype_root: str = "ShrubPrototypes"
     shrubs_instancer_path: str = "ShrubInstancer"
+    shrubs_scale_multiplier: float = 1.0
     debris_models: List[str] = field(default_factory=list)
     debris_cluster_density_per_m2: float = 0.0006
     debris_cluster_radius_m: float = 2.0
@@ -301,6 +305,7 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         glade_grass_max_instances=int(d.get("glade_grass_max_instances", 5000)),
         glade_grass_prototype_root=d.get("glade_grass_prototype_root", "GladeGrassPrototypes"),
         glade_grass_instancer_path=d.get("glade_grass_instancer_path", "GladeGrassInstancer"),
+        glade_grass_scale_multiplier=float(d.get("glade_grass_scale_multiplier", 1.0)),
         glade_material_mdl_url=d.get("glade_material_mdl_url", "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl"),
         glade_material_sub_id=d.get("glade_material_sub_id", "Mulch_Wet"),
         glade_material_path=d.get("glade_material_path", "/World/Looks/GladeMulchWet"),
@@ -329,6 +334,7 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         pond_grass_max_instances=int(d.get("pond_grass_max_instances", 5000)),
         pond_grass_prototype_root=d.get("pond_grass_prototype_root", "PondGrassPrototypes"),
         pond_grass_instancer_path=d.get("pond_grass_instancer_path", "PondGrassInstancer"),
+        pond_grass_scale_multiplier=float(d.get("pond_grass_scale_multiplier", 1.0)),
         pond_grass_models=d.get("pond_grass_models", []),
         grass_density_per_m2=float(d.get("grass_density_per_m2", 0.0)),
         grass_min_spacing_m=float(d.get("grass_min_spacing_m", 0.5)),
@@ -340,6 +346,7 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         grass_max_instances=int(d.get("grass_max_instances", 12000)),
         grass_prototype_root=d.get("grass_prototype_root", "GrassPrototypes"),
         grass_instancer_path=d.get("grass_instancer_path", "GrassInstancer"),
+        grass_scale_multiplier=float(d.get("grass_scale_multiplier", 1.0)),
         shrubs_models=d.get("shrubs_models", d.get("shrubs_model", [])),
         shrubs_density_per_m2=float(d.get("shrubs_density_per_m2", 0.0)),
         shrubs_min_spacing_m=float(d.get("shrubs_min_spacing_m", 1.5)),
@@ -351,6 +358,7 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         shrubs_max_instances=int(d.get("shrubs_max_instances", 4000)),
         shrubs_prototype_root=d.get("shrubs_prototype_root", "ShrubPrototypes"),
         shrubs_instancer_path=d.get("shrubs_instancer_path", "ShrubInstancer"),
+        shrubs_scale_multiplier=float(d.get("shrubs_scale_multiplier", 1.0)),
         debris_models=d.get("debris_models", []),
         debris_cluster_density_per_m2=float(d.get("debris_cluster_density_per_m2", 0.0006)),
         debris_cluster_radius_m=float(d.get("debris_cluster_radius_m", 2.0)),
