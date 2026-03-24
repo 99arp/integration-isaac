@@ -205,7 +205,7 @@ class Spawner:
     async def _spawn_scene_objects(self, used_cache: bool) -> None:
         if not used_cache:
             await self.spawn_forest(self._forest_config)
-        terrain_path = self._terrain_config.get("terrain_path", "/World/Terrain")
+        terrain_path = self._terrain_config.get("prim_path", self._terrain_config.get("terrain_path", "/World/Terrain"))
         try:
             ensure_terrain_collider(terrain_path=terrain_path)
         except Exception as e:
@@ -227,9 +227,9 @@ class Spawner:
             warn_fn=warn,
             info_fn=info,
         )
-        # self._ctx = self._build_ctx()
-        # await self.spawn_people()
-        # await self.spawn_carters()
+        self._ctx = self._build_ctx()
+        await self.spawn_people()
+        await self.spawn_carters()
 
     async def _load_scene_with_cache(self) -> bool:
         used_cache = False
@@ -300,6 +300,8 @@ class Spawner:
         try:
             if not self._scene_cache.exists():
                 return False
+            if bool((self._terrain_config or {}).get("ignore_heightmap", False)):
+                return True
             dem_path = self._dem_cache_path()
             if dem_path is None:
                 info("[Spawner] Scene cache ignored: DEM cache path unknown.")

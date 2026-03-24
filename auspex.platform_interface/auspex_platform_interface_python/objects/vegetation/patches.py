@@ -111,6 +111,7 @@ def make_circle_discs(
     height_m: float,
     z_offset_m: float,
     color=(0.1, 0.4, 0.8),
+    visible: bool = True,
     material: UsdShade.Material | None = None,
 ) -> int:
     if not stage:
@@ -136,8 +137,10 @@ def make_circle_discs(
         xform_api = UsdGeom.XformCommonAPI(prim)
         xform_api.SetTranslate(Gf.Vec3d(float(cx), float(cy), float(z + z_offset_m + 0.5 * height_m)))
 
-        _apply_display(cyl.GetPrim(), color=color)
+        _apply_display(cyl.GetPrim(), color=color, opacity=1.0 if bool(visible) else 0.0)
         _bind_material(cyl.GetPrim(), material)
+        if not bool(visible):
+            UsdGeom.Imageable(cyl.GetPrim()).MakeInvisible()
 
         count += 1
 
@@ -156,6 +159,7 @@ def make_projected_circle_patches(
     C=None,
     z_offset_m: float,
     segments: int = 64,
+    visible: bool = True,
     material: UsdShade.Material | None = None,
 ) -> int:
     if not stage:
@@ -242,8 +246,10 @@ def make_projected_circle_patches(
         mesh.CreateFaceVertexIndicesAttr(indices)
         mesh.CreateDoubleSidedAttr(True)
 
-        _apply_display(mesh.GetPrim(), color=(0.55, 0.45, 0.25), opacity=1.0)
+        _apply_display(mesh.GetPrim(), color=(0.55, 0.45, 0.25), opacity=1.0 if bool(visible) else 0.0)
         _bind_material(mesh.GetPrim(), material)
+        if not bool(visible):
+            UsdGeom.Imageable(mesh.GetPrim()).MakeInvisible()
 
         count += 1
 

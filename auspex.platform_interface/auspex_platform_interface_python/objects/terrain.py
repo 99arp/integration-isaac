@@ -178,6 +178,15 @@ def reproject_clip_to_utm_grid(src_tif_bytes, target_crs, aoi_utm_poly, pixel_si
     #dst_arr = np.nan_to_num(dst_arr, nan=np.nanmin(dst_arr))
     return dst_arr, transform
 
+
+def create_flat_utm_grid(aoi_utm_poly, pixel_size_m, elevation_m=0.0):
+    minx, miny, maxx, maxy = aoi_utm_poly.bounds
+    width = int(math.ceil((maxx - minx) / pixel_size_m))
+    height = int(math.ceil((maxy - miny) / pixel_size_m))
+    transform = from_origin(minx, maxy, pixel_size_m, pixel_size_m)
+    dem = np.full((height, width), float(elevation_m), dtype=np.float32)
+    return dem, transform
+
 def fetch_osm_rivers(aoi_wgs_poly):
     tags = {"waterway": ["river", "stream", "canal"]}
 
@@ -583,7 +592,7 @@ def build_top_mesh_arrays(z_top, cell_x, cell_y, image_top_at_positive_y=True):
         r0 = y*W; r1 = (y+1)*W
         for x in range(W-1):
             i0=r0+x; i1=i0+1; i2=r1+x; i3=i2+1
-            idx.extend([i0, i2, i1,  i1, i2, i3]); fcounts.extend([3,3])
+            idx.extend([i0, i1, i2,  i1, i3, i2]); fcounts.extend([3,3])
     return points, np.asarray(idx, np.int32), np.asarray(fcounts, np.int32)
 
 
@@ -797,6 +806,7 @@ class TerrainConfig:
     edge_falloff_elevation_m: float | None = None
     terrain_smooth_sigma_px: float = 1.6
     ground_uv_tile_size_m: float = 3.5
+    ignore_heightmap: bool = False
 
 
 def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
@@ -834,6 +844,7 @@ def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
                                   else float(d.get("edge_falloff_elevation_m"))),
         terrain_smooth_sigma_px=float(d.get("terrain_smooth_sigma_px", 1.6)),
         ground_uv_tile_size_m=float(d.get("ground_uv_tile_size_m", 3.5)),
+        ignore_heightmap=bool(d.get("ignore_heightmap", False)),
     )
 
 
@@ -846,61 +857,67 @@ def generate_terrain(config: dict) -> None:
     aoi_utm, aoi_wgs = make_aoi_polygons(config.lon, config.lat,
                                          config.aoi_length_m, config.aoi_width_m,
                                          utm_epsg)
-    warn("Fetching topodata ...")
-    dem_bytes = download_dem_opentopo(aoi_wgs, dem_type=config.dem_type, api_key=config.ot_api_key, cache_dir=config.temp_output_dir, use_cache=True, force_redownload=False)
-    warn("Topodata fetched, reprojecting and clipping...")
-    
-    dem_utm, transform = reproject_clip_to_utm_grid(dem_bytes, utm_epsg,aoi_utm, config.pixel_size_m)
-    
-    rivers_wgs = fetch_osm_rivers(aoi_wgs)
-    h, w = dem_utm.shape
-    min_x = transform.c
-    max_y = transform.f
-    max_x = min_x + w * config.pixel_size_m
-    min_y = max_y - h * config.pixel_size_m
-    
-    aoi_utm_gdf = gpd.GeoDataFrame(geometry=[box(min_x, min_y, max_x, max_y)], crs=utm_epsg) 
-    
     out_geojson = None
     rivers_clip = gpd.GeoDataFrame(geometry=[], crs=utm_epsg)
-    warn("Processing rivers...")
-    if not rivers_wgs.empty:
-        rivers_utm = rivers_wgs.to_crs(utm_epsg)
-        rivers_utm = rivers_utm[
-            rivers_utm.geometry.notnull() &
-            rivers_utm.geometry.geom_type.isin(["LineString","MultiLineString"])
-        ]
-
-        # Clip to the DEM extent
-        rivers_clip = gpd.clip(rivers_utm, aoi_utm_gdf)
-
-        # Optional: drop tiny slivers after clipping
-        if not rivers_clip.empty:
-            rivers_clip["len_m"] = rivers_clip.length
-            rivers_clip = rivers_clip[rivers_clip["len_m"] > max(3*config.pixel_size_m, 3.0)]
-
-        if not rivers_clip.empty:
-            out_geojson = os.path.join(config.temp_output_dir, "rivers_clipped.geojson")
-            rivers_clip[["geometry"]].to_file(out_geojson, driver="GeoJSON")
-            warn(f"saved: {out_geojson}")
-        else:
-            warn("No river lines inside AOI after clip.")
-    else:
-        warn("No rivers returned by OSM.")
-    wetness_mask = np.zeros_like(dem_utm, dtype=np.float32)
-    if out_geojson and not rivers_clip.empty:
-        warn("Rasterizing river mask...")
-        # Use the clipped lines for the mask
-        mask = rivers_to_mask(rivers_clip, utm_epsg, transform, dem_utm.shape, config.river_width_m)
-        mask_soft = soften(mask, config.bank_softness_m, config.pixel_size_m)
-        wetness_mask = np.clip(mask_soft, 0.0, 1.0).astype(np.float32)
-
-        # Carve the DEM
-        info("Carving...")
-        dem_carved = carve(dem_utm, mask_soft, config.carve_depth_m)
-    else:
-        warn("Skipping river mask rasterization: no rivers to process.")
+    if config.ignore_heightmap:
+        warn("ignore_heightmap=true: generating flat terrain and skipping DEM download.")
+        dem_utm, transform = create_flat_utm_grid(aoi_utm, config.pixel_size_m, elevation_m=0.0)
+        wetness_mask = np.zeros_like(dem_utm, dtype=np.float32)
         dem_carved = dem_utm
+    else:
+        warn("Fetching topodata ...")
+        dem_bytes = download_dem_opentopo(aoi_wgs, dem_type=config.dem_type, api_key=config.ot_api_key, cache_dir=config.temp_output_dir, use_cache=True, force_redownload=False)
+        warn("Topodata fetched, reprojecting and clipping...")
+
+        dem_utm, transform = reproject_clip_to_utm_grid(dem_bytes, utm_epsg, aoi_utm, config.pixel_size_m)
+
+        rivers_wgs = fetch_osm_rivers(aoi_wgs)
+        h, w = dem_utm.shape
+        min_x = transform.c
+        max_y = transform.f
+        max_x = min_x + w * config.pixel_size_m
+        min_y = max_y - h * config.pixel_size_m
+
+        aoi_utm_gdf = gpd.GeoDataFrame(geometry=[box(min_x, min_y, max_x, max_y)], crs=utm_epsg)
+
+        warn("Processing rivers...")
+        if not rivers_wgs.empty:
+            rivers_utm = rivers_wgs.to_crs(utm_epsg)
+            rivers_utm = rivers_utm[
+                rivers_utm.geometry.notnull() &
+                rivers_utm.geometry.geom_type.isin(["LineString","MultiLineString"])
+            ]
+
+            # Clip to the DEM extent
+            rivers_clip = gpd.clip(rivers_utm, aoi_utm_gdf)
+
+            # Optional: drop tiny slivers after clipping
+            if not rivers_clip.empty:
+                rivers_clip["len_m"] = rivers_clip.length
+                rivers_clip = rivers_clip[rivers_clip["len_m"] > max(3 * config.pixel_size_m, 3.0)]
+
+            if not rivers_clip.empty:
+                out_geojson = os.path.join(config.temp_output_dir, "rivers_clipped.geojson")
+                rivers_clip[["geometry"]].to_file(out_geojson, driver="GeoJSON")
+                warn(f"saved: {out_geojson}")
+            else:
+                warn("No river lines inside AOI after clip.")
+        else:
+            warn("No rivers returned by OSM.")
+        wetness_mask = np.zeros_like(dem_utm, dtype=np.float32)
+        if out_geojson and not rivers_clip.empty:
+            warn("Rasterizing river mask...")
+            # Use the clipped lines for the mask
+            mask = rivers_to_mask(rivers_clip, utm_epsg, transform, dem_utm.shape, config.river_width_m)
+            mask_soft = soften(mask, config.bank_softness_m, config.pixel_size_m)
+            wetness_mask = np.clip(mask_soft, 0.0, 1.0).astype(np.float32)
+
+            # Carve the DEM
+            info("Carving...")
+            dem_carved = carve(dem_utm, mask_soft, config.carve_depth_m)
+        else:
+            warn("Skipping river mask rasterization: no rivers to process.")
+            dem_carved = dem_utm
 
     cell_x = float(transform.a)
     cell_y = abs(float(transform.e))

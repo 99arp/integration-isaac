@@ -15,7 +15,7 @@ class CarterSpawner(BaseSpawner):
         label = f"CarterSpawner {cfg.get('stage_prefix','?')}"
         return ctx.resolve_position(
             cfg,
-            default_key="init_pos",
+            default_key='init_pos',
             default_pos=[0.0, 0.0, 0.0],
             default_alt=0.0,
             label=label,
@@ -27,29 +27,34 @@ class CarterSpawner(BaseSpawner):
 
         ctx.warn(f"Spawning {len(self._carter_configs)} carters")
         for carter_cfg in self._carter_configs:
-            stage_prefix = carter_cfg.get("stage_prefix")
+            stage_prefix = carter_cfg.get('stage_prefix')
             position = self._resolve_position(carter_cfg, ctx)
 
-            # TODO: snap does not work yet. Right now, we offset by 1m to avoid collision.
-            position, _ = ctx.snap_to_terrain(position, z_offset=0.2)
-            yaw = carter_cfg.get("init_yaw", 0.0)
-            usd_path = carter_cfg.get("usd_path")
+            # Spawn with terrain-relative clearance so the articulation is not born intersecting the mesh.
+            min_clearance = float(carter_cfg.get('min_clearance_m', 1.0))
+            position, _ = ctx.snap_to_terrain(position, min_clearance=min_clearance)
+            ctx.info(
+                f"[CarterSpawner] {stage_prefix}: spawn position "
+                f"({position[0]:.2f}, {position[1]:.2f}, {position[2]:.2f})"
+            )
+            yaw = carter_cfg.get('init_yaw', 0.0)
+            usd_path = carter_cfg.get('usd_path')
 
-            controller = SimpleCarterController(default_speed=carter_cfg.get("speed", 1.0))
+            controller = SimpleCarterController(default_speed=carter_cfg.get('speed', 1.0))
             robot = CarterRobot(
                 stage_prefix=stage_prefix,
                 init_pos=position,
                 init_yaw=yaw,
                 usd_path=usd_path,
                 controller=controller,
-                max_linear_speed=carter_cfg.get("max_linear_speed", 1.0),
-                max_angular_speed=carter_cfg.get("max_angular_speed", 2.0),
-                arrival_tolerance=carter_cfg.get("arrival_tolerance", 0.2),
+                max_linear_speed=carter_cfg.get('max_linear_speed', 1.0),
+                max_angular_speed=carter_cfg.get('max_angular_speed', 2.0),
+                arrival_tolerance=carter_cfg.get('arrival_tolerance', 0.2),
             )
             self.spawned.append(robot)
 
-            targets = carter_cfg.get("targets")
-            targets_gps = carter_cfg.get("targets_gps")
+            targets = carter_cfg.get('targets')
+            targets_gps = carter_cfg.get('targets_gps')
             if targets_gps and ctx.geo_converter is not None:
                 try:
                     targets = ctx.gps_targets_to_local(
@@ -59,16 +64,16 @@ class CarterSpawner(BaseSpawner):
                 except Exception as e:
                     ctx.warn(f"[CarterSpawner] Failed to convert targets_gps: {e}")
             if targets:
-                loop = bool(carter_cfg.get("loop", True))
-                speed = carter_cfg.get("speed", 1.0)
+                loop = bool(carter_cfg.get('loop', True))
+                speed = carter_cfg.get('speed', 1.0)
                 controller.set_targets(targets, loop=loop, speed=speed)
 
-        self._save_spawned_paths([getattr(r, "_prim_path", "") for r in self.spawned if getattr(r, "_prim_path", None)])
+        self._save_spawned_paths([getattr(r, '_prim_path', '') for r in self.spawned if getattr(r, '_prim_path', None)])
         await ctx.world.reset_async()
 
     def clear(self, ctx):
         for robot in self.spawned:
-            prim_path = getattr(robot, "_prim_path", None)
+            prim_path = getattr(robot, '_prim_path', None)
             if prim_path:
                 try:
                     cb_update = f"{prim_path}/update"

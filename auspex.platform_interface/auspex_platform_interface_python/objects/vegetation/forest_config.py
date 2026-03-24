@@ -29,6 +29,7 @@ class ForestConfig:
     root_path: str
     tree_models: List[str]
     grass_models: List[str] = field(default_factory=list)
+    grass_remove_collision: bool = False
     # density per m^2
     canopy_density_per_m2: float = 0.02
     canopy_min_spacing_m: float = 4.0
@@ -61,6 +62,7 @@ class ForestConfig:
     glade_material_sub_id: str = "Mulch_Wet"
     glade_material_path: str = "/World/Looks/GladeMulchWet"
     glade_use_discs: bool = False
+    glades_visible: bool = False
     glade_disc_height_m: float = 0.02
     disc_z_offset_m: float = 0.01
     pond_material_mdl_url: str = ""
@@ -74,6 +76,7 @@ class ForestConfig:
     pond_grass_density_per_m2: float = 0.2
     pond_grass_ring_count: int = 0
     pond_use_discs: bool = False
+    ponds_visible: bool = False
     pond_disc_height_m: float = 0.02
     pond_grass_min_spacing_m: float = 0.4
     pond_grass_random_yaw: bool = True
@@ -294,6 +297,7 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         search_areas=search_areas,
         tree_models=d.get("tree_models", []),
         grass_models=d.get("grass_models", []),
+        grass_remove_collision=bool(d.get("grass_remove_collision", False)),
         prototype_root=d.get("prototype_root", "Prototypes"),
         instancer_path=d.get("instancer_path", "Instancer"),
         glade_grass_ring_width_m=float(d.get("glade_grass_ring_width_m", 0.0)),
@@ -312,6 +316,7 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         glade_material_sub_id=d.get("glade_material_sub_id", "Mulch_Wet"),
         glade_material_path=d.get("glade_material_path", "/World/Looks/GladeMulchWet"),
         glade_use_discs=bool(d.get("glade_use_discs", False)),
+        glades_visible=bool(d.get("glades_visible", False)),
         glade_disc_height_m=float(d.get("glade_disc_height_m", 0.02)),
         disc_z_offset_m=float(d.get("disc_z_offset_m", 0.01)),
         search_area_z_offset_m=float(d.get("search_area_z_offset_m", 0.02)),
@@ -326,6 +331,7 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         pond_grass_density_per_m2=float(d.get("pond_grass_density_per_m2", 0.2)),
         pond_grass_ring_count=int(d.get("pond_grass_ring_count", 0)),
         pond_use_discs=bool(d.get("pond_use_discs", False)),
+        ponds_visible=bool(d.get("ponds_visible", False)),
         pond_disc_height_m=float(d.get("pond_disc_height_m", 0.02)),
         pond_grass_min_spacing_m=float(d.get("pond_grass_min_spacing_m", 0.4)),
         pond_grass_random_yaw=bool(d.get("pond_grass_random_yaw", True)),

@@ -180,6 +180,7 @@ class CarterRobot:
 		#Initialize robot articulation on first step
 		if not self._initialized:
 			self._robot.initialize()
+			self._robot.post_reset()
 			self._initialized = True
 			return
 

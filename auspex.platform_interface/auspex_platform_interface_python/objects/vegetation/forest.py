@@ -128,10 +128,17 @@ def _spawn_with_models(
     random_yaw: bool,
     balance_indices: bool = False,
     scale_multiplier: float = 1.0,
+    collision_enabled: bool = True,
 ):
     proto_root = f"{root}/{prototype_root}"
     inst_path = f"{root}/{instancer_path}"
-    proto_paths = define_prototypes(stage, proto_root, models, scale_multiplier=scale_multiplier)
+    proto_paths = define_prototypes(
+        stage,
+        proto_root,
+        models,
+        scale_multiplier=scale_multiplier,
+        collision_enabled=collision_enabled,
+    )
 
     proto_idx = None
     if balance_indices:
@@ -416,6 +423,7 @@ class Forest:
                             random_yaw=cfg.grass_random_yaw,
                             balance_indices=True,
                             scale_multiplier=cfg.grass_scale_multiplier,
+                            collision_enabled=not cfg.grass_remove_collision,
                         )
                         _log_proto_counts("grass", proto_idx, proto_paths)
                         warn(
@@ -568,6 +576,7 @@ class Forest:
                         random_yaw=cfg.glade_grass_random_yaw,
                         balance_indices=True,
                         scale_multiplier=cfg.glade_grass_scale_multiplier,
+                        collision_enabled=not cfg.grass_remove_collision,
                     )
                     _log_proto_counts("glade grass", proto_idx, proto_paths)
                     warn(
@@ -599,6 +608,7 @@ class Forest:
                             random_yaw=cfg.pond_grass_random_yaw,
                             balance_indices=True,
                             scale_multiplier=cfg.pond_grass_scale_multiplier,
+                            collision_enabled=not cfg.grass_remove_collision,
                         )
                         _log_proto_counts("pond grass", proto_idx, proto_paths)
                         warn(
@@ -627,6 +637,7 @@ class Forest:
                         height_m=cfg.glade_disc_height_m,
                         z_offset_m=cfg.disc_z_offset_m,
                         color=(0.55, 0.45, 0.25),
+                        visible=cfg.glades_visible,
                         material=mtl,
                     )
                     warn(f"[Forest] glade discs created: {disc_count}")
@@ -642,6 +653,7 @@ class Forest:
                         C=C,
                         z_offset_m=cfg.disc_z_offset_m,
                         segments=64,
+                        visible=cfg.glades_visible,
                         material=mtl,
                     )
                     warn(f"[Forest] glade patches created: {patch_count}")
@@ -680,6 +692,7 @@ class Forest:
                             height_m=cfg.pond_disc_height_m,
                             z_offset_m=cfg.disc_z_offset_m,
                             color=(0.1, 0.35, 0.6),
+                            visible=cfg.ponds_visible,
                             material=mtl,
                         )
                         warn(f"[Forest] pond discs created: {disc_count}")
@@ -695,6 +708,7 @@ class Forest:
                             C=C,
                             z_offset_m=cfg.disc_z_offset_m,
                             segments=64,
+                            visible=cfg.ponds_visible,
                             material=mtl,
                         )
                     warn(f"[Forest] pond patches created: {patch_count}")

@@ -1,7 +1,7 @@
 // config.jsonnet
 
 local num_drones = 2;     // Number of drones to spawn
-local num_people = 5;    // Number of people to spawn
+local num_people = 2;    // Number of people to spawn
 local num_carters = 2;   // Number of Carter robots to spawn
 local base_port = 5555;    // Drone_1 camera -> 5555, Drone_2 camera -> 5556, ...
 local base_log_port = 6000; // Per-drone PX4 log ZMQ base port (Drone_1 -> 6001, etc.)
@@ -196,6 +196,8 @@ local terrain_config = {
   edge_falloff_power: 1.6,
   // Smooth DEM steps that can appear as concentric contour artifacts.
   terrain_smooth_sigma_px: 1.6,
+  // If true, skip DEM/heightmap generation and create a flat terrain mesh.
+  ignore_heightmap: true,
   // edge_falloff_elevation_m: 0.0, // optional override (defaults to min elevation)
   dem_type: "COP30",
   ot_api_key: "68cf219537c227f22ffb6b94b9ba34f4",
@@ -425,6 +427,7 @@ local people_targets_gps = [
   ],
 ];
 
+// Note for future: if these GPS are not inside the glade, then we have  a problem drones or carter falling through. this has to be fixed
 local carter_targets_gps = [
   [
     { lat: origin_lat + 0.00007, lon: origin_lon + 0.00002, alt: origin_alt },
@@ -594,6 +597,7 @@ local carter(i) = {
   targets_gps: targets,
   loop: false,
   speed: 1.0,
+  min_clearance_m: 1.0,
 };
 
 // forest.jsonnet
@@ -643,6 +647,7 @@ local forest () = {
   glade_material_sub_id: "Mulch_Wet",
   glade_material_path: "/World/Looks/GladeMulchWet",
   glade_use_discs: false,
+  glades_visible: false,
   glade_disc_height_m: 0.03,
   disc_z_offset_m: 0.5,
   pond_material_path: "/World/Looks/PondWater",
@@ -657,6 +662,7 @@ local forest () = {
   pond_grass_density_per_m2: 0.4,
   pond_grass_ring_count: 10,
   pond_use_discs: false,
+  ponds_visible: false,
   pond_disc_height_m: 0.3,
   pond_grass_min_spacing_m: 0.4,
   pond_grass_random_yaw: true,
@@ -684,6 +690,9 @@ local forest () = {
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Golden_Chain.usd",
     // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Red_Ash.usd",
   ],
+  // If true, strip collision APIs from all grass-family prototypes after they load.
+  grass_remove_collision: true,
+
   grass_models: [
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Grass_Short_A.usd",
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Grass_Short_B.usd",

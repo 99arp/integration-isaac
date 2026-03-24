@@ -35,6 +35,11 @@ from pegasus.simulator.logic.people_manager import PeopleManager
 from pegasus.simulator.logic.people.person_controller import PersonController
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
 
+
+def _to_carb_float3(value):
+    return carb.Float3(float(value[0]), float(value[1]), float(value[2]))
+
+
 class Person:
     """
     Class that implements a person in the simulation world. The person can be controlled by a controller that inherits from the PersonController class.
@@ -206,7 +211,7 @@ class Person:
                 self.character_graph.set_variable("Action", "Walk")
                 self.character_graph.set_variable(
                     "PathPoints",
-                    [carb.Float3(self._state.position), carb.Float3(self._target_position)],
+                    [_to_carb_float3(self._state.position), _to_carb_float3(self._target_position)],
                 )
                 self.character_graph.set_variable("Walk", self._target_speed)
             else:

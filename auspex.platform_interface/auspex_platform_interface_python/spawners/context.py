@@ -2,6 +2,8 @@ from dataclasses import dataclass, field
 import math
 from typing import Any, Callable, Dict, Optional
 
+from pxr import UsdGeom
+
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
 from ..utils.position_helper import snap_to_terrain as _snap_to_terrain
 from ..core.geo_ref import TerrainGeoConverter
@@ -32,17 +34,24 @@ class SpawnContext:
             raise ValueError(f"[SpawnContext] {label} must be finite, got {f!r}")
         return f
 
-    def gps_to_local(self, lat: float, lon: float, alt: float = 0.0) -> list[float]:
-        """Convert GPS (lat, lon, alt) to terrain-local [x, y, z].
+    def _stage_units_per_meter(self) -> float:
+        try:
+            meters_per_unit = float(UsdGeom.GetStageMetersPerUnit(self.stage) or 0.01)
+        except Exception:
+            meters_per_unit = 0.01
+        return 1.0 / max(meters_per_unit, 1e-9)
 
-        Returns [x, y, z] in terrain-local metres.  Falls back to [0, 0, alt]
+    def gps_to_local(self, lat: float, lon: float, alt: float = 0.0) -> list[float]:
+        """Convert GPS (lat, lon, alt) to terrain-local stage coordinates [x, y, z].
+
+        Returns [x, y, z] in terrain-local stage units. Falls back to [0, 0, alt]
         if no geo_converter is available.
         """
-        lat = self._require_finite(lat, "lat")
-        lon = self._require_finite(lon, "lon")
-        alt = self._require_finite(alt, "alt")
+        lat = self._require_finite(lat, 'lat')
+        lon = self._require_finite(lon, 'lon')
+        alt = self._require_finite(alt, 'alt')
         if self.geo_converter is None:
-            self.warn("[SpawnContext] No geo_converter; returning raw alt as z")
+            self.warn('[SpawnContext] No geo_converter; returning raw alt as z')
             return [0.0, 0.0, alt]
         p = self.geo_converter.gps_to_terrain(lat, lon, alt)
         try:
@@ -53,8 +62,8 @@ class SpawnContext:
             raise ValueError(f"[SpawnContext] gps_to_terrain returned invalid data: {p!r}") from exc
         if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
             raise ValueError(
-                "[SpawnContext] gps_to_terrain produced non-finite coordinates: "
-                f"({x!r}, {y!r}, {z!r})"
+                '[SpawnContext] gps_to_terrain produced non-finite coordinates: '
+                f'({x!r}, {y!r}, {z!r})'
             )
         return [x, y, z]
 
@@ -64,18 +73,18 @@ class SpawnContext:
         default_alt: float = 0.0,
         label: Optional[str] = None,
     ) -> list[float]:
-        """Convert a GPS entry (dict or list) into terrain-local [x, y, z]."""
+        """Convert a GPS entry (dict or list) into terrain-local stage coordinates [x, y, z]."""
         if isinstance(entry, dict):
-            lat = entry.get("lat")
-            lon = entry.get("lon")
-            alt = entry.get("alt", default_alt)
+            lat = entry.get('lat')
+            lon = entry.get('lon')
+            alt = entry.get('alt', default_alt)
         else:
             lat = entry[0]
             lon = entry[1]
             alt = entry[2] if len(entry) > 2 else default_alt
-        lat_f = self._require_finite(lat, f"{label} lat" if label else "lat")
-        lon_f = self._require_finite(lon, f"{label} lon" if label else "lon")
-        alt_f = self._require_finite(alt, f"{label} alt" if label else "alt")
+        lat_f = self._require_finite(lat, f"{label} lat" if label else 'lat')
+        lon_f = self._require_finite(lon, f"{label} lon" if label else 'lon')
+        alt_f = self._require_finite(alt, f"{label} alt" if label else 'alt')
         position = self.gps_to_local(lat_f, lon_f, alt_f)
         if label:
             self.info(
@@ -85,7 +94,7 @@ class SpawnContext:
         return position
 
     def use_gps_positions(self) -> bool:
-        return bool(self.terrain_config.get("use_gps_positions", False))
+        return bool(self.terrain_config.get('use_gps_positions', False))
 
     def resolve_position(
         self,
@@ -100,10 +109,10 @@ class SpawnContext:
         if default_pos is None:
             default_pos = [0.0, 0.0, 0.0]
         position = list(cfg.get(default_key, default_pos))
-        has_gps = "lat" in cfg and "lon" in cfg
+        has_gps = 'lat' in cfg and 'lon' in cfg
         if self.use_gps_positions() and has_gps and self.geo_converter is not None:
             if label is None:
-                label = cfg.get("stage_prefix") or cfg.get("name") or default_key
+                label = cfg.get('stage_prefix') or cfg.get('name') or default_key
             alt_fallback = position[2] if len(position) > 2 else default_alt
             return self.gps_entry_to_local(cfg, default_alt=alt_fallback, label=label)
         return position
@@ -125,20 +134,21 @@ class SpawnContext:
         min_clearance: Optional[float] = None,
     ) -> tuple[list[float], Any]:
         if terrain_path is None:
-            terrain_path = self.terrain_config.get("terrain_path", "/World/Terrain")
+            terrain_path = self.terrain_config.get('prim_path', self.terrain_config.get('terrain_path', '/World/Terrain'))
         pos, normal = _snap_to_terrain(self.stage, terrain_path, position, z_offset=z_offset)
         if min_clearance is not None:
+            clearance_u = float(min_clearance) * self._stage_units_per_meter()
             pos = [
                 float(position[0]),
                 float(position[1]),
-                max(float(position[2]), float(pos[2]) + float(min_clearance)),
+                max(float(position[2]), float(pos[2]) + clearance_u),
             ]
         return pos, normal
 
     def local_to_gps(self, x: float, y: float, z: float = 0.0) -> tuple[float, float, float]:
-        """Convert terrain-local [x, y, z] back to GPS (lat, lon, alt)."""
+        """Convert terrain-local stage coordinates [x, y, z] back to GPS (lat, lon, alt)."""
         if self.geo_converter is None:
-            self.warn("[SpawnContext] No geo_converter; returning origin")
+            self.warn('[SpawnContext] No geo_converter; returning origin')
             cfg = self.terrain_config or {}
-            return (cfg.get("lat", 0.0), cfg.get("lon", 0.0), z)
+            return (cfg.get('lat', 0.0), cfg.get('lon', 0.0), z)
         return self.geo_converter.terrain_to_gps(x, y, z)

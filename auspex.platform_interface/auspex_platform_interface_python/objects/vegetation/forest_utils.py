@@ -1,5 +1,5 @@
 import numpy as np
-from pxr import UsdGeom, Usd, Gf, Sdf
+from pxr import PhysxSchema, UsdGeom, Usd, UsdPhysics, Gf, Sdf
 from typing import Tuple, List
 from .forest_config import Glade, Pond
 from ...utils.terminal_logger import warn
@@ -84,9 +84,29 @@ def compute_proto_scale(stage_mpu_val: float, asset_url: str,
     return float(units_scale * corr)
 
 
+def _remove_collision_recursive(root_prim: Usd.Prim) -> None:
+    for prim in Usd.PrimRange(root_prim):
+        if prim.HasAPI(UsdPhysics.CollisionAPI):
+            prim.RemoveAPI(UsdPhysics.CollisionAPI)
+        if prim.HasAPI(PhysxSchema.PhysxCollisionAPI):
+            prim.RemoveAPI(PhysxSchema.PhysxCollisionAPI)
+        if prim.IsA(UsdGeom.Mesh):
+            if prim.HasAPI(UsdPhysics.MeshCollisionAPI):
+                prim.RemoveAPI(UsdPhysics.MeshCollisionAPI)
+            if prim.HasAPI(PhysxSchema.PhysxConvexHullCollisionAPI):
+                prim.RemoveAPI(PhysxSchema.PhysxConvexHullCollisionAPI)
+            if prim.HasAPI(PhysxSchema.PhysxConvexDecompositionCollisionAPI):
+                prim.RemoveAPI(PhysxSchema.PhysxConvexDecompositionCollisionAPI)
+            if prim.HasAPI(PhysxSchema.PhysxTriangleMeshSimplificationCollisionAPI):
+                prim.RemoveAPI(PhysxSchema.PhysxTriangleMeshSimplificationCollisionAPI)
+            if prim.HasAPI(PhysxSchema.PhysxTriangleMeshCollisionAPI):
+                prim.RemoveAPI(PhysxSchema.PhysxTriangleMeshCollisionAPI)
+
+
 def define_prototypes(stage: Usd.Stage, root_path: str, assets: Tuple[str, ...],
                       stage_mpu_val: float | None = None,
-                      scale_multiplier: float = 1.0) -> List[str]:
+                      scale_multiplier: float = 1.0,
+                      collision_enabled: bool = True) -> List[str]:
     stage.DefinePrim(root_path, "Xform")
     proto_paths = []
     if stage_mpu_val is None:
@@ -100,6 +120,8 @@ def define_prototypes(stage: Usd.Stage, root_path: str, assets: Tuple[str, ...],
 
         prim.GetPayloads().AddPayload(asset)   # <-- key change
         prim.Load()                            # <-- ensure it loads now
+        if not collision_enabled:
+            _remove_collision_recursive(prim)
         s = compute_proto_scale(stage_mpu_val, asset, height_range_m=None) * float(scale_multiplier)
         xformable = UsdGeom.Xformable(prim)
         scale_op = None
