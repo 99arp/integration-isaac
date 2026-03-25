@@ -43,6 +43,8 @@ class ForestConfig:
 
     glades: Tuple[Glade, ...] = ()
     ponds: Tuple[Pond, ...] = ()
+    glades_enabled: bool = True
+    ponds_enabled: bool = True
     search_areas: Tuple[SearchArea, ...] = ()
     search_area_z_offset_m: float = 0.02
     river_path: Optional[str] = None
@@ -223,17 +225,20 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         visible = bool(entry.get("visible", True))
         return center_xy, length, width, visible
 
-    glades_in = d.get("glades", [])
-    ponds_in = d.get("ponds", [])
+    glades_enabled = bool(d.get("glades_enabled", True))
+    ponds_enabled = bool(d.get("ponds_enabled", True))
+
+    glades_in = d.get("glades", []) if glades_enabled else []
+    ponds_in = d.get("ponds", []) if ponds_enabled else []
     search_areas_in = d.get("search_areas", [])
 
-    if (not glades_in) and d.get("glades_gps"):
+    if glades_enabled and (not glades_in) and d.get("glades_gps"):
         glades_in = []
         for g in d.get("glades_gps", []):
             center_xy, radius = _gps_entry_to_local(g)
             glades_in.append({"center": center_xy, "radius": radius})
 
-    if (not ponds_in) and d.get("ponds_gps"):
+    if ponds_enabled and (not ponds_in) and d.get("ponds_gps"):
         ponds_in = []
         for p in d.get("ponds_gps", []):
             center_xy, radius = _gps_entry_to_local(p)
@@ -294,6 +299,8 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         river_exclusion_dist_m=float(d.get("river_exclusion_dist", 10.0)),
         glades=glades,
         ponds=ponds,
+        glades_enabled=glades_enabled,
+        ponds_enabled=ponds_enabled,
         search_areas=search_areas,
         tree_models=d.get("tree_models", []),
         grass_models=d.get("grass_models", []),

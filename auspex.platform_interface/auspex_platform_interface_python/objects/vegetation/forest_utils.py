@@ -84,7 +84,7 @@ def compute_proto_scale(stage_mpu_val: float, asset_url: str,
     return float(units_scale * corr)
 
 
-def _remove_collision_recursive(root_prim: Usd.Prim) -> None:
+def remove_collision_recursive(root_prim: Usd.Prim) -> None:
     for prim in Usd.PrimRange(root_prim):
         if prim.HasAPI(UsdPhysics.CollisionAPI):
             prim.RemoveAPI(UsdPhysics.CollisionAPI)
@@ -121,7 +121,7 @@ def define_prototypes(stage: Usd.Stage, root_path: str, assets: Tuple[str, ...],
         prim.GetPayloads().AddPayload(asset)   # <-- key change
         prim.Load()                            # <-- ensure it loads now
         if not collision_enabled:
-            _remove_collision_recursive(prim)
+            remove_collision_recursive(prim)
         s = compute_proto_scale(stage_mpu_val, asset, height_range_m=None) * float(scale_multiplier)
         xformable = UsdGeom.Xformable(prim)
         scale_op = None

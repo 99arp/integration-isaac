@@ -16,6 +16,9 @@ class SpawnContext:
     warn: Callable[[str], None]
     info: Callable[[str], None]
     geo_converter: Optional[TerrainGeoConverter] = field(default=None)
+    glades: tuple[Any, ...] = field(default_factory=tuple)
+    _glade_spawn_counts: Dict[int, int] = field(default_factory=dict)
+    _next_glade_index: int = 0
 
     @property
     def world(self):
@@ -124,6 +127,55 @@ class SpawnContext:
             label = f"{label_prefix} target[{idx}]"
             targets.append(self.gps_entry_to_local(target, label=label))
         return targets
+
+    def place_in_glade(
+        self,
+        position: list[float],
+        *,
+        enabled: bool = True,
+        label: Optional[str] = None,
+    ) -> list[float]:
+        """Move a spawn position into a shared glade slot to avoid vegetation.
+
+        Spawns are distributed across glades round-robin, and each glade uses a
+        simple ring layout so drones/people/carters do not stack on each other.
+        """
+        if not enabled or not self.glades:
+            return list(position)
+
+        z = float(position[2]) if len(position) > 2 else 0.0
+        glade_idx = self._next_glade_index % len(self.glades)
+        self._next_glade_index += 1
+
+        glade = self.glades[glade_idx]
+        cx = float(glade.center_xy_m[0])
+        cy = float(glade.center_xy_m[1])
+        radius = float(glade.radius_m)
+        slot = self._glade_spawn_counts.get(glade_idx, 0)
+        self._glade_spawn_counts[glade_idx] = slot + 1
+
+        usable_radius = max(0.5, radius - 0.9)
+        ring_index = 0
+        slot_in_ring = slot
+        slots_this_ring = 6
+        while slot_in_ring >= slots_this_ring:
+            slot_in_ring -= slots_this_ring
+            ring_index += 1
+            slots_this_ring = 6 + ring_index * 4
+
+        ring_fraction = min(0.85, 0.4 + 0.2 * ring_index)
+        r = max(0.75, usable_radius * ring_fraction)
+        theta = (2.0 * math.pi * slot_in_ring / max(1, slots_this_ring)) + (glade_idx * 0.35)
+        nx = cx + r * math.cos(theta)
+        ny = cy + r * math.sin(theta)
+
+        if label:
+            self.info(
+                f"[SpawnContext] {label}: moved spawn into glade[{glade_idx}] "
+                f"center=({cx:.2f}, {cy:.2f}) radius={radius:.2f} "
+                f"slot={slot} -> ({nx:.2f}, {ny:.2f}, {z:.2f})"
+            )
+        return [nx, ny, z]
 
     def snap_to_terrain(
         self,

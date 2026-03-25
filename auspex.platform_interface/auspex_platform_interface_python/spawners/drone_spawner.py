@@ -34,6 +34,11 @@ class DroneSpawner(BaseSpawner):
         for drone_cfg in self._drone_configs:
             cfg = dict(drone_cfg or {})
             position = self._resolve_position(cfg, ctx)
+            position = ctx.place_in_glade(
+                position,
+                enabled=bool(cfg.get("spawn_in_glade", True)),
+                label=f"DroneSpawner {cfg.get('name', '?')}",
+            )
             try:
                 min_clearance = float(cfg.get("min_clearance_m", 1.0))
                 position, _ = ctx.snap_to_terrain(position, min_clearance=min_clearance)

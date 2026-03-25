@@ -26,6 +26,11 @@ class PeopleSpawner(BaseSpawner):
         for person_cfg in self._people_configs:
             stage_prefix = person_cfg.get("stage_prefix")
             position = self._resolve_position(person_cfg, ctx)
+            position = ctx.place_in_glade(
+                position,
+                enabled=bool(person_cfg.get("spawn_in_glade", True)),
+                label=f"PeopleSpawner {stage_prefix or '?'}",
+            )
 
             position, _ = ctx.snap_to_terrain(position)
 

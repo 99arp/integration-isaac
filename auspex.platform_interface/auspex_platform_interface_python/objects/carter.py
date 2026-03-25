@@ -50,6 +50,7 @@ class CarterRobot:
 		max_angular_accel: float = 3.0,
 		arrival_tolerance: float = 0.2,
 		heading_tolerance: float = 0.1,
+		startup_settle_time_s: float = 1.0,
 	) -> None:
 		self._world = PegasusInterface().world
 
@@ -116,6 +117,8 @@ class CarterRobot:
 		self._max_angular_accel = float(max_angular_accel)
 		self._arrival_tolerance = float(arrival_tolerance)
 		self._heading_tolerance = float(heading_tolerance)
+		self._startup_settle_time_s = max(0.0, float(startup_settle_time_s))
+		self._startup_settle_elapsed_s = 0.0
 		self._initialized = False
 		self._current_linear = 0.0
 		self._current_angular = 0.0
@@ -187,6 +190,14 @@ class CarterRobot:
 		# Let external waypoint controller update target
 		if self._waypoint_controller:
 			self._waypoint_controller.update(dt)
+
+		# Give the articulation a short window to settle on the terrain before
+		# applying any drive command. Carter_1 often has an immediate target while
+		# Carter_2 stays idle, which made them diverge right after spawn.
+		if self._startup_settle_elapsed_s < self._startup_settle_time_s:
+			self._startup_settle_elapsed_s += max(0.0, float(dt))
+			self._apply_velocity(0.0, 0.0, dt)
+			return
 
 		# No target = stop
 		if self._target_position is None:

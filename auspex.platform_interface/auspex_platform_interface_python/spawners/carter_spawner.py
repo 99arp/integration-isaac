@@ -29,6 +29,11 @@ class CarterSpawner(BaseSpawner):
         for carter_cfg in self._carter_configs:
             stage_prefix = carter_cfg.get('stage_prefix')
             position = self._resolve_position(carter_cfg, ctx)
+            position = ctx.place_in_glade(
+                position,
+                enabled=bool(carter_cfg.get("spawn_in_glade", True)),
+                label=f"CarterSpawner {stage_prefix or '?'}",
+            )
 
             # Spawn with terrain-relative clearance so the articulation is not born intersecting the mesh.
             min_clearance = float(carter_cfg.get('min_clearance_m', 1.0))
@@ -50,6 +55,7 @@ class CarterSpawner(BaseSpawner):
                 max_linear_speed=carter_cfg.get('max_linear_speed', 1.0),
                 max_angular_speed=carter_cfg.get('max_angular_speed', 2.0),
                 arrival_tolerance=carter_cfg.get('arrival_tolerance', 0.2),
+                startup_settle_time_s=carter_cfg.get('startup_settle_time_s', 1.0),
             )
             self.spawned.append(robot)
 

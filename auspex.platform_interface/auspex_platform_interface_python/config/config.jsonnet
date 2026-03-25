@@ -14,12 +14,54 @@ local carter_rect_h = 1.5;
 local people_rect_w = 2.0;
 local people_rect_h = 1.5;
 local cache_root = "cache";
-// Toggle GPS-based placement (glades/ponds/people/carters/drones).
-// When true, all positions must be provided as GPS.
+
+// Common boolean toggles. Keep the user-facing on/off switches here.
+local spawn_on_play = true;
+local enable_follow_cameras = false;
 local use_gps_positions = true;
-// Guardrail: clamp GPS-converted positions into the AOI bounds.
-// If your GPS origin/coords are correct, you can set this to false.
 local gps_clamp_to_aoi = true;
+local searchlight_enable_color_temperature = true;
+local searchlight_beam_enabled = false;
+local front_camera_zmq_publisher = false;
+local terrain_origin_is_center = false;
+local terrain_use_utm = true;
+local terrain_ignore_heightmap = true;
+local terrain_use_masks = true;
+local terrain_mask_randomize_uv = false;
+local terrain_write_displacement_volume = false;
+local search_area_visible = true;
+local px4_autolaunch = true;
+local px4_enable_lockstep = false;
+local drone_spawn_in_glade = true;
+local people_spawn_in_glade = true;
+local carter_spawn_in_glade = true;
+local people_loop_targets = false;
+local carter_loop_targets = false;
+local forest_canopy_random_yaw = true;
+local forest_glades_enabled = true;
+local forest_ponds_enabled = true;
+local forest_glade_grass_random_yaw = true;
+local forest_glade_use_discs = false;
+local forest_glades_visible = false;
+local forest_disc_z_offset_m = 0.01;
+local forest_pond_use_discs = false;
+local forest_ponds_visible = false;
+local forest_pond_grass_random_yaw = true;
+local forest_grass_random_yaw = true;
+local forest_grass_remove_collision = true;
+local forest_shrubs_random_yaw = true;
+local forest_debris_random_yaw = true;
+local startup_view_focus_on_play = true;
+local default_scene_sky_enabled = true;
+local default_scene_sky_cumulus_enabled = true;
+local default_scene_disable_env_sun_light = true;
+local default_scene_stop_sunstudy = true;
+local distant_light_enable_color_temperature = true;
+local distant_light_normalize = false;
+local distant_light_visible_in_primary_ray = true;
+local distant_light_disable_fog_interaction = false;
+local dome_light_enabled = false;
+local scene_cache_enabled = true;
 
 // Search area of 50m x 50 m 
 
@@ -58,7 +100,7 @@ local front_camera(zmq_port, ros2_topic) = {
     resolution: [640, 480],
     publish_rate: 30,
     name: "front_camera",
-    zmq_publisher: false,
+    zmq_publisher: front_camera_zmq_publisher,
     zmq_port: zmq_port,
     ros2_topic: ros2_topic,
     camera_settings: camera_defaults,
@@ -66,7 +108,7 @@ local front_camera(zmq_port, ros2_topic) = {
 };
 
 // Default publish mode for all cameras: "zmq", "ros", or "both"
-local default_publish_mode = "both";
+local default_publish_mode = "ros";
 
 // Follow-me camera: positioned 2 m behind and 0.5 m above the drone,
 // pitched down slightly to keep the drone in frame.
@@ -164,12 +206,12 @@ local searchlight = {
   exposure: 0.0,
   width: 5.0,
   height: 5.0,
-  enable_color_temperature: true,
+  enable_color_temperature: searchlight_enable_color_temperature,
   color_temperature: 6500.0,
   color: [1.0, 0.98, 0.95],
   offset: [0.0, 0.0, 0.2], // raised by ~1m (clamped below body)
   // Visible beam mesh (optional). Turn off to rely on haze only.
-  beam_enabled: false,
+  beam_enabled: searchlight_beam_enabled,
   beam_length: 4.0,
   beam_radius: 0.25,
   beam_opacity: 0.22,
@@ -180,9 +222,9 @@ local terrain_config = {
   lon: 11.614310,
   origin_alt: 0.0,     // altitude of the GPS origin in metres AMSL
   // If true, lat/lon is the AOI center. If false, lat/lon is the SW corner.
-  origin_is_center: false,
+  origin_is_center: terrain_origin_is_center,
   yaw_deg: 0.0,        // rotation of terrain axes relative to ENU (0 = +X=East, +Y=North)
-  use_utm: true,       // use UTM for GPS <-> terrain conversion
+  use_utm: terrain_use_utm,       // use UTM for GPS <-> terrain conversion
   use_gps_positions: use_gps_positions,
   pixel_size_m: 1.0,
   // Revert AOI size and add edge falloff to hide boundary artifacts.
@@ -197,7 +239,7 @@ local terrain_config = {
   // Smooth DEM steps that can appear as concentric contour artifacts.
   terrain_smooth_sigma_px: 1.6,
   // If true, skip DEM/heightmap generation and create a flat terrain mesh.
-  ignore_heightmap: true,
+  ignore_heightmap: terrain_ignore_heightmap,
   // edge_falloff_elevation_m: 0.0, // optional override (defaults to min elevation)
   dem_type: "COP30",
   ot_api_key: "68cf219537c227f22ffb6b94b9ba34f4",
@@ -236,9 +278,9 @@ local terrain_config = {
   ground_blend: {
     // Blend recipe references material names from ground_materials above.
     // Terrain masks come from height/slope/river in objects/terrain.py.
-    use_terrain_masks: true,
+    use_terrain_masks: terrain_use_masks,
     mask_uv_primvar: "terrain_mask_uv",
-    mask_randomize_uv: false,
+    mask_randomize_uv: terrain_mask_randomize_uv,
     masks_dir: "terrain_blend_masks",
     name_prefix: "terrain",
     layers: [
@@ -258,7 +300,7 @@ local terrain_config = {
     seed: 117,
     mask_macro_scale: 1.0,
     layer_scales: [1.0, 1.2, 1.4, 1.8],
-    write_displacement_volume: false,
+    write_displacement_volume: terrain_write_displacement_volume,
   },
 };
 
@@ -374,7 +416,7 @@ local area(clat, clon) = {
     { lat: clat + hlat, lon: clon + hlon, alt: alt },
     { lat: clat + hlat, lon: clon - hlon, alt: alt },
   ],
-  visible: true,
+  visible: search_area_visible,
 };
 
 local search_areas_gps = [
@@ -518,8 +560,17 @@ local drone(i) =
   local topicPrefix = "/drone_" + std.toString(i);
 
   // --- Camera list for this drone ---
-  // Every drone gets a follow-me camera.
-  local follow_cam = [follow_me_camera(droneName, base_port + (i - 1) * 3, topicPrefix + "/follow_camera/image_raw", default_publish_mode)];
+  // Toggle follow cameras globally with enable_follow_cameras above.
+  local follow_cam =
+    if enable_follow_cameras then [
+      follow_me_camera(
+        droneName,
+        base_port + (i - 1) * 3,
+        topicPrefix + "/follow_camera/image_raw",
+        default_publish_mode
+      ),
+    ]
+    else [];
 
   // Drones 1-4 get a front camera.
   local front_cams =
@@ -540,13 +591,14 @@ local drone(i) =
   }
   + drone_pose(i)
   + {
+    spawn_in_glade: drone_spawn_in_glade,
     // Per-drone PX4 log ZMQ port used by the LogPublisher
     px4_log_zmq_port: base_log_port + i,
     px4_mavlink_backend: {
       vehicle_id: i,
-      px4_autolaunch: true,
+      px4_autolaunch: px4_autolaunch,
       px4_dir: "/home/qnc/PX4-Autopilot",
-      enable_lockstep: false, // needs to be true
+      enable_lockstep: px4_enable_lockstep, // needs to be true
       num_rotors: 4,
       input_offset: [0, 0, 0, 0],
       input_scaling: [1000.0, 1000.0, 1000.0, 1000.0],
@@ -580,8 +632,9 @@ local people(i) = {
   lat: gps.lat,
   lon: gps.lon,
   alt: gps.alt,
+  spawn_in_glade: people_spawn_in_glade,
   targets_gps: targets,
-  loop: false,
+  loop: people_loop_targets,
   speed: 1.0,
 };
 
@@ -592,12 +645,14 @@ local carter(i) = {
   lat: gps.lat,
   lon: gps.lon,
   alt: gps.alt,
+  spawn_in_glade: carter_spawn_in_glade,
   init_yaw: 0.0,
   usd_path: null,
   targets_gps: targets,
-  loop: false,
+  loop: carter_loop_targets,
   speed: 1.0,
   min_clearance_m: 1.0,
+  startup_settle_time_s: 1.0,
 };
 
 // forest.jsonnet
@@ -616,7 +671,7 @@ local forest () = {
   canopy_density_per_m2: 0.5, // higher = denser
   canopy_max_instances: 50000, // hard cap on spawned canopy trees
   canopy_min_spacing_m: 2.0, // lower = more clumping
-  canopy_random_yaw: true,
+  canopy_random_yaw: forest_canopy_random_yaw,
   canopy_jitter_range_m: [0.3, 1.15],
   canopy_height_range_m: [10, 30],
 
@@ -630,6 +685,8 @@ local forest () = {
 
   glades_gps: glades_gps,
   ponds_gps: ponds_gps,
+  glades_enabled: forest_glades_enabled,
+  ponds_enabled: forest_ponds_enabled,
   search_areas_gps: search_areas_gps,
   search_areas: search_areas,
   search_area_z_offset_m: 0.5,
@@ -637,7 +694,7 @@ local forest () = {
   glade_grass_ring_width_m: 1.5,
   glade_grass_density_per_m2: 0.4,
   glade_grass_min_spacing_m: 0.4,
-  glade_grass_random_yaw: true,
+  glade_grass_random_yaw: forest_glade_grass_random_yaw,
   glade_grass_jitter_range_m: [0.7, 1.2],
   glade_grass_max_instances: 5000,
   glade_grass_prototype_root: "GladeGrassPrototypes",
@@ -646,10 +703,10 @@ local forest () = {
   glade_material_mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
   glade_material_sub_id: "Mulch_Wet",
   glade_material_path: "/World/Looks/GladeMulchWet",
-  glade_use_discs: false,
-  glades_visible: false,
+  glade_use_discs: forest_glade_use_discs,
+  glades_visible: forest_glades_visible,
   glade_disc_height_m: 0.03,
-  disc_z_offset_m: 0.5,
+  disc_z_offset_m: forest_disc_z_offset_m,
   pond_material_path: "/World/Looks/PondWater",
   pond_material_mdl_url: "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/vMaterials_2/Liquids/Water_Murky_Perlinwaves.mdl",
   pond_material_sub_id: "Water_Murky_Perlinwaves_Green_Pond",
@@ -661,11 +718,11 @@ local forest () = {
   pond_grass_ring_width_m: 1.5,
   pond_grass_density_per_m2: 0.4,
   pond_grass_ring_count: 10,
-  pond_use_discs: false,
-  ponds_visible: false,
+  pond_use_discs: forest_pond_use_discs,
+  ponds_visible: forest_ponds_visible,
   pond_disc_height_m: 0.3,
   pond_grass_min_spacing_m: 0.4,
-  pond_grass_random_yaw: true,
+  pond_grass_random_yaw: forest_pond_grass_random_yaw,
   pond_grass_jitter_range_m: [0.7, 1.2],
   pond_grass_max_instances: 5000,
   pond_grass_prototype_root: "PondGrassPrototypes",
@@ -674,7 +731,7 @@ local forest () = {
 
   grass_density_per_m2: 0.18,
   grass_min_spacing_m: 0.5,
-  grass_random_yaw: true,
+  grass_random_yaw: forest_grass_random_yaw,
   grass_jitter_range_m: [0.7, 1.2],
   grass_max_instances: 12000,
   grass_prototype_root: "GrassPrototypes",
@@ -691,7 +748,7 @@ local forest () = {
     // "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Red_Ash.usd",
   ],
   // If true, strip collision APIs from all grass-family prototypes after they load.
-  grass_remove_collision: true,
+  grass_remove_collision: forest_grass_remove_collision,
 
   grass_models: [
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Grass_Short_A.usd",
@@ -700,7 +757,7 @@ local forest () = {
   ],
   shrubs_density_per_m2: 0.035,
   shrubs_min_spacing_m: 1.5,
-  shrubs_random_yaw: true,
+  shrubs_random_yaw: forest_shrubs_random_yaw,
   shrubs_jitter_range_m: [0.8, 1.3],
   shrubs_max_instances: 4000,
   shrubs_prototype_root: "ShrubPrototypes",
@@ -711,7 +768,7 @@ local forest () = {
   debris_cluster_radius_m: 2.0,
   debris_cluster_size_range: [3, 8],
   debris_min_spacing_m: 0.25,
-  debris_random_yaw: true,
+  debris_random_yaw: forest_debris_random_yaw,
   debris_jitter_range_m: [0.8, 1.2],
   debris_max_clusters: 500,
   debris_max_instances: 3000,
@@ -728,12 +785,12 @@ local forest () = {
 
 
 {
-  spawn_objects: { on_play: true },
+  spawn_objects: { on_play: spawn_on_play },
 
   // Active viewport behavior after agents are spawned.
   startup_view: {
     // If true, focuses the startup viewport on the configured target on PLAY.
-    focus_on_play: true,
+    focus_on_play: startup_view_focus_on_play,
     // Optional explicit prim path to frame (highest priority), e.g. "/World/Drones/Drone_1".
     target_prim_path: "/World/Drones/Drone_1",
     // Optional object name under /World/*, e.g. "Drone_1". If null, falls back to first spawned drone.
@@ -749,19 +806,19 @@ local forest () = {
   camera_defaults: camera_defaults,
 
   "default_scene.sky": {
-    enabled: true,
+    enabled: default_scene_sky_enabled,
     sky_url: "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Skies/Dynamic/CloudySky.usd",
     cloud_coverage: 0.5,
     // Global haze to make light beams visible
     haze: 0.6,
-    cumulus_enabled: true,
+    cumulus_enabled: default_scene_sky_cumulus_enabled,
     current_date: "2025-01-20",
     current_time_h: 15.0,
     latitude: 5.1650,
     longitude: 102.8400,
     north_orientation_deg: 0.0,
-    disable_env_sun_light: true,
-    stop_sunstudy: true,
+    disable_env_sun_light: default_scene_disable_env_sun_light,
+    stop_sunstudy: default_scene_stop_sunstudy,
     // tame the sky-imported dome light so it doesn't wash out the scene
     tame_dome_intensity: 0.35,
     tame_dome_exposure: -1.5,
@@ -773,20 +830,20 @@ local forest () = {
     rotate_xyz_deg: [-55.0, 30.0, 0.0],
     scale: [1.0, 1.0, 1.0],
     color: [1.0, 0.92, 0.82],
-    enable_color_temperature: true,
+    enable_color_temperature: distant_light_enable_color_temperature,
     color_temperature: 5500.0,
     intensity: 1.0,
     exposure: 10.0,
-    normalize: false,
+    normalize: distant_light_normalize,
     angle: 0.53,
     diffuse: 1.0,
     specular: 1.0,
-    visible_in_primary_ray: true,
-    disable_fog_interaction: false,
+    visible_in_primary_ray: distant_light_visible_in_primary_ray,
+    disable_fog_interaction: distant_light_disable_fog_interaction,
   },
 
   "default_scene.dome_light": {
-    enabled: false,
+    enabled: dome_light_enabled,
     path: "/World/Lights/Dome",
     intensity: 3000.0,
     exposure: 0.0,
@@ -795,7 +852,7 @@ local forest () = {
   },
 
   scene_cache: {
-    enabled: true,
+    enabled: scene_cache_enabled,
     dir: cache_root,
   },
 

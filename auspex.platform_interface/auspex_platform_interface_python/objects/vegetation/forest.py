@@ -12,6 +12,7 @@ from .forest_utils import (
     mask_glades,
     mask_min_spacing_cell,
     mesh_tris_world,
+    remove_collision_recursive,
 )
 from ...utils.terminal_logger import warn
 from .instancing import find_broken_pointinstancers, write_point_instancer
@@ -626,9 +627,10 @@ class Forest:
                 centers = [g.center_xy_m for g in cfg.glades]
                 radii = [float(g.radius_m) for g in cfg.glades]
                 if cfg.glade_use_discs:
+                    glade_root = f"{root}/GladeDiscs"
                     disc_count = make_circle_discs(
                         self.stage,
-                        f"{root}/GladeDiscs",
+                        glade_root,
                         centers,
                         radii,
                         A,
@@ -638,13 +640,17 @@ class Forest:
                         z_offset_m=cfg.disc_z_offset_m,
                         color=(0.55, 0.45, 0.25),
                         visible=cfg.glades_visible,
-                        material=mtl,
+                            material=mtl,
                     )
+                    glade_root_prim = self.stage.GetPrimAtPath(glade_root)
+                    if glade_root_prim and glade_root_prim.IsValid():
+                        remove_collision_recursive(glade_root_prim)
                     warn(f"[Forest] glade discs created: {disc_count}")
                 else:
+                    glade_root = f"{root}/GladePatches"
                     patch_count = make_projected_circle_patches(
                         self.stage,
-                        f"{root}/GladePatches",
+                        glade_root,
                         centers,
                         radii,
                         cfg.terrain_path,
@@ -656,6 +662,9 @@ class Forest:
                         visible=cfg.glades_visible,
                         material=mtl,
                     )
+                    glade_root_prim = self.stage.GetPrimAtPath(glade_root)
+                    if glade_root_prim and glade_root_prim.IsValid():
+                        remove_collision_recursive(glade_root_prim)
                     warn(f"[Forest] glade patches created: {patch_count}")
 
             # Pond water material
@@ -681,9 +690,10 @@ class Forest:
                     centers = [p.center_xy_m for p in cfg.ponds]
                     radii = [float(p.radius_m) for p in cfg.ponds]
                     if cfg.pond_use_discs:
+                        pond_root = f"{root}/PondDiscs"
                         disc_count = make_circle_discs(
                             self.stage,
-                            f"{root}/PondDiscs",
+                            pond_root,
                             centers,
                             radii,
                             A,
@@ -695,11 +705,15 @@ class Forest:
                             visible=cfg.ponds_visible,
                             material=mtl,
                         )
+                        pond_root_prim = self.stage.GetPrimAtPath(pond_root)
+                        if pond_root_prim and pond_root_prim.IsValid():
+                            remove_collision_recursive(pond_root_prim)
                         warn(f"[Forest] pond discs created: {disc_count}")
                     else:
+                        pond_root = f"{root}/PondPatches"
                         patch_count = make_projected_circle_patches(
                             self.stage,
-                            f"{root}/PondPatches",
+                            pond_root,
                             centers,
                             radii,
                             cfg.terrain_path,
@@ -711,6 +725,9 @@ class Forest:
                             visible=cfg.ponds_visible,
                             material=mtl,
                         )
+                        pond_root_prim = self.stage.GetPrimAtPath(pond_root)
+                        if pond_root_prim and pond_root_prim.IsValid():
+                            remove_collision_recursive(pond_root_prim)
                     warn(f"[Forest] pond patches created: {patch_count}")
 
             # Search area rectangle patches (bright yellow)

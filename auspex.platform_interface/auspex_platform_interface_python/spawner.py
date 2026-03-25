@@ -104,7 +104,7 @@ class Spawner:
         return removed
 
 
-    async def spawn_drones(self):
+    async def spawn_drones(self, ctx: SpawnContext):
         if self._spawn_complete:
             return
 
@@ -113,17 +113,14 @@ class Spawner:
         self._spawn_task = asyncio.current_task()
         self._spawn_started = True
 
-        ctx = self._ctx or self._build_ctx()
         await self._drone_spawner.spawn(ctx)
         self.spawned_drones = self._drone_spawner.spawned
         self._spawn_complete = True
 
-    async def spawn_people(self):
-        ctx = self._ctx or self._build_ctx()
+    async def spawn_people(self, ctx: SpawnContext):
         await self._people_spawner.spawn(ctx)
 
-    async def spawn_carters(self):
-        ctx = self._ctx or self._build_ctx()
+    async def spawn_carters(self, ctx: SpawnContext):
         await self._carter_spawner.spawn(ctx)
 
     async def spawn_forest(self, forest_config):
@@ -219,7 +216,11 @@ class Spawner:
         # are not persisted in the cached USD.
         self._save_scene_cache_if_needed(used_cache)
 
-        await self.spawn_drones()
+        # Use one shared spawn context per scene build so glade slot
+        # reservations are shared across drones, people, and carters.
+        ctx = self._build_ctx()
+        self._ctx = ctx
+        await self.spawn_drones(ctx)
         await omni.kit.app.get_app().next_update_async()
         focus_startup_view_on_target(
             spawned_drones=self.spawned_drones,
@@ -227,9 +228,8 @@ class Spawner:
             warn_fn=warn,
             info_fn=info,
         )
-        self._ctx = self._build_ctx()
-        await self.spawn_people()
-        await self.spawn_carters()
+        await self.spawn_people(ctx)
+        await self.spawn_carters(ctx)
 
     async def _load_scene_with_cache(self) -> bool:
         used_cache = False
@@ -270,6 +270,7 @@ class Spawner:
                 spawner.clear(ctx)
             except Exception:
                 pass
+        self._ctx = None
 
     def _dem_cache_path(self):
         try:
@@ -321,6 +322,12 @@ class Spawner:
 
     def _build_ctx(self):
         geo_converter = self._build_geo_converter()
+        glades = ()
+        try:
+            forest_cfg = forest_config_from_dict(self._forest_config, geo_converter=geo_converter)
+            glades = tuple(forest_cfg.glades or ())
+        except Exception as exc:
+            warn(f"[Spawner] Failed to read forest glades for spawn placement: {exc}")
 
         return SpawnContext(
             pegasus_interface=self.pegasus_interface,
@@ -328,6 +335,7 @@ class Spawner:
             warn=warn,
             info=info,
             geo_converter=geo_converter,
+            glades=glades,
         )
 
     def _build_geo_converter(self):
