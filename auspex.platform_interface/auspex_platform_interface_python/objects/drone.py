@@ -1,9 +1,7 @@
 import asyncio
 from pathlib import Path
-from typing import Any, Dict, List, Optional
-import json
-import time
-import numpy as np
+from typing import Any, Dict, List
+import re
 from pegasus.simulator.logic.backends.px4_mavlink_backend import (
 	PX4MavlinkBackendConfig,
 )
@@ -36,7 +34,9 @@ class Drone:
         self._pegasus = pegasus_interface
         self._px4_dir = px4_dir
         self._drone_config = drone_config
-        self._drone_name = drone_config.get("name")#
+        self._drone_name = drone_config.get("name")
+        self.ros_topic_identifier = drone_config.get("ros_topic_identifier") or self._drone_name
+        self._publish_pose_ros = bool(drone_config.get("publish_pose_ros", False))
 
         # Resource tracking for cleanup()
         self._drone_prim = f"/World/Drones/{self._drone_name}"
@@ -50,16 +50,21 @@ class Drone:
         self._drone_backend = None
         self._log_publisher = None
         self._controller: DroneController | None = None
-        # self._publish_pose = asyncio.create_task(self._publish_drone_pose())
+        self._quad: Multirotor | None = None
+        self._node = None
+        self.pose_publisher = None
+        self._pose_callback_name = None
         self.spawn()
-        """ We publish the drone's pose using ros topic here. This is because controller is external. This is just a simple way. """
-        # self._node = rclpy.create_node(f"carter_controller_{self._robot.ros_topic_identifier}")
-        # self.pose_publisher = self._node.create_publisher(PoseStamped, f"/{self._robot.ros_topic_identifier}/pose", 10)
-        # # Reiterate this later
-        # rclpy.spin_once(self._node, timeout_sec=0.0)
 
     def spawn(self):
-        self.load_drone(self._drone_config)
+        self._quad = self.load_drone(self._drone_config)
+        if self._quad is not None:
+            self._drone_prim = self._quad._stage_prefix
+            if not self.ros_topic_identifier:
+                self.ros_topic_identifier = self._drone_prim.split("/")[-1]
+        if self._publish_pose_ros:
+            self._initialize_pose_publisher()
+            self._register_pose_callback()
         self._build_sensors()
         # NOTE: attach_sensors is NOT called here.
         # The spawner must call  await drone.attach_sensors_async()
@@ -346,40 +351,66 @@ class Drone:
             init_pos = drone_config.get("position", [0.0, 0.0, 0.0]),
             init_orientation= Rotation.from_euler("XYZ", [0, 0, 0], True).as_quat(),
             config = cfg,)
-        
+
         return quad
 
-    async def _publish_drone_pose(self):
-        """Periodically publish the drone's pose."""
-        while True:
-            try:
-                # Fetch and publish the drone's pose here
-                pos = self._pegasus.world.GetPrimTransform(self._drone_prim).GetTranslation()
-                quat = self._pegasus.world.GetPrimTransform(self._drone_prim).GetOrientation()
-                if self._log_publisher:
-                    self._log_publisher.write(
-                        stream=f"{self._drone_name}_pose",
-                        text=json.dumps({"pos": pos, "quat": quat, "t": time.time()}),
-                        level="INFO",
-                        vehicle_id=self._drone_config.get("px4_mavlink_backend", {}).get("vehicle_id"),
-                    )
-                # Publish via ROS topic
-                # Check if this works later
-                msg = PoseStamped()
-                msg.header.stamp = self._node.get_clock().now().to_msg()
-                msg.header.frame_id = "world"
-                msg.pose.position.x = float(pos[0])
-                msg.pose.position.y = float(pos[1])
-                msg.pose.position.z = float(pos[2])
-                msg.pose.orientation.x = float(quat[0])
-                msg.pose.orientation.y = float(quat[1])
-                msg.pose.orientation.z = float(quat[2])
-                msg.pose.orientation.w = float(quat[3])
-                self.pose_publisher.publish(msg)
-            except Exception as e:
-                carb.log_warn(f"Failed to publish pose for {self._drone_name}: {e}")
-                break
-            await asyncio.sleep(0.1)  # Adjust the sleep duration as needed
+    def _initialize_pose_publisher(self) -> None:
+        if not self._publish_pose_ros or self._node is not None or not self.ros_topic_identifier:
+            return
+        node_name = re.sub(r"[^0-9A-Za-z_]", "_", f"drone_pose_publisher_{self.ros_topic_identifier}")
+        self._node = rclpy.create_node(node_name)
+        self.pose_publisher = self._node.create_publisher(
+            PoseStamped,
+            f"/{self.ros_topic_identifier}/pose",
+            10,
+        )
+
+    def _register_pose_callback(self) -> None:
+        if not self._publish_pose_ros or self._quad is None:
+            return
+        self._pose_callback_name = self._drone_prim + "/ros_pose"
+        try:
+            self._pegasus.world.remove_physics_callback(self._pose_callback_name)
+        except Exception:
+            pass
+        self._pegasus.world.add_physics_callback(
+            self._pose_callback_name,
+            self._publish_pose_step,
+        )
+
+    def _remove_pose_callback(self) -> None:
+        if not self._pose_callback_name:
+            return
+        try:
+            self._pegasus.world.remove_physics_callback(self._pose_callback_name)
+        except Exception:
+            pass
+        self._pose_callback_name = None
+
+    def _publish_pose_step(self, dt: float) -> None:
+        if self._quad is None or self._node is None or self.pose_publisher is None:
+            return
+
+        try:
+            rclpy.spin_once(self._node, timeout_sec=0.0)
+
+            state = self._quad.state
+            pos = state.position
+            quat = state.attitude
+
+            msg = PoseStamped()
+            msg.header.stamp = self._node.get_clock().now().to_msg()
+            msg.header.frame_id = "world"
+            msg.pose.position.x = float(pos[0])
+            msg.pose.position.y = float(pos[1])
+            msg.pose.position.z = float(pos[2])
+            msg.pose.orientation.x = float(quat[0])
+            msg.pose.orientation.y = float(quat[1])
+            msg.pose.orientation.z = float(quat[2])
+            msg.pose.orientation.w = float(quat[3])
+            self.pose_publisher.publish(msg)
+        except Exception as e:
+            carb.log_warn(f"Failed to publish pose for {self._drone_name}: {e}")
     
 
     def destroy(self) -> None:
@@ -412,6 +443,8 @@ class Drone:
             return
         # prevent double cleanup even if something below fails
         self._cleaned_up = True
+
+        self._remove_pose_callback()
 
         # Stop all ZMQ camera publishers and release their ports
         for pub in self._camera_publishers:
@@ -468,5 +501,15 @@ class Drone:
                 finally:
                     self._controller = None
 
+            if self._node is not None:
+                try:
+                    self._node.destroy_node()
+                except Exception as e:
+                    carb.log_warn(f"Failed to destroy ROS node for {self._drone_name}: {e}")
+                finally:
+                    self._node = None
+                    self.pose_publisher = None
+
             self._sensors = []
             self._drone_backend = None
+            self._quad = None

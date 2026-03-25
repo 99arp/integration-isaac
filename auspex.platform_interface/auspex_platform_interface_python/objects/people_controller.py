@@ -141,4 +141,6 @@ class SimplePeopleController(PersonController):
 			return
 		warn(f"Received new target for person {self._person.ros_topic_identifier}: {msg.data[0:3]}")
 		position = msg.data[0:3]
+		# External ROS targets should override the scripted patrol queue immediately.
+		self.clear_targets()
 		self.enqueue_targets([position])

@@ -32,6 +32,7 @@ local terrain_write_displacement_volume = false;
 local search_area_visible = true;
 local px4_autolaunch = true;
 local px4_enable_lockstep = false;
+local drone_publish_pose_ros = false;
 local drone_spawn_in_glade = true;
 local people_spawn_in_glade = true;
 local carter_spawn_in_glade = true;
@@ -588,6 +589,8 @@ local drone(i) =
 
   {
     name: droneName,
+    ros_topic_identifier: droneName,
+    publish_pose_ros: drone_publish_pose_ros,
   }
   + drone_pose(i)
   + {
