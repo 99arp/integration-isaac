@@ -62,6 +62,10 @@ class Drone:
             self._drone_prim = self._quad._stage_prefix
             if not self.ros_topic_identifier:
                 self.ros_topic_identifier = self._drone_prim.split("/")[-1]
+        carb.log_warn(
+            f"[Drone] {self._drone_name}: publish_pose_ros={self._publish_pose_ros} "
+            f"topic=/{self.ros_topic_identifier}/pose"
+        )
         if self._publish_pose_ros:
             self._initialize_pose_publisher()
             self._register_pose_callback()
@@ -359,6 +363,7 @@ class Drone:
             return
         node_name = re.sub(r"[^0-9A-Za-z_]", "_", f"drone_pose_publisher_{self.ros_topic_identifier}")
         self._node = rclpy.create_node(node_name)
+        carb.log_warn(f"[Drone] Creating ROS pose publisher: /{self.ros_topic_identifier}/pose")
         self.pose_publisher = self._node.create_publisher(
             PoseStamped,
             f"/{self.ros_topic_identifier}/pose",

@@ -23,7 +23,6 @@ local gps_clamp_to_aoi = true;
 local searchlight_enable_color_temperature = true;
 local searchlight_beam_enabled = false;
 local front_camera_zmq_publisher = false;
-local terrain_origin_is_center = false;
 local terrain_use_utm = true;
 local terrain_ignore_heightmap = true;
 local terrain_use_masks = true;
@@ -219,11 +218,12 @@ local searchlight = {
 };
 
 local terrain_config = {
+  // Canonical convention:
+  // - lat/lon are the AOI centre in GPS
+  // - terrain-local (0,0) is the south-west corner of the generated mesh
   lat: 47.836262,
   lon: 11.614310,
-  origin_alt: 0.0,     // altitude of the GPS origin in metres AMSL
-  // If true, lat/lon is the AOI center. If false, lat/lon is the SW corner.
-  origin_is_center: terrain_origin_is_center,
+  origin_alt: 0.0,     // altitude of the AOI centre anchor in metres AMSL
   yaw_deg: 0.0,        // rotation of terrain axes relative to ENU (0 = +X=East, +Y=North)
   use_utm: terrain_use_utm,       // use UTM for GPS <-> terrain conversion
   use_gps_positions: use_gps_positions,
@@ -311,37 +311,15 @@ local terrain_config = {
 local cx = terrain_config.aoi_length_m / 2.0;
 local cy = terrain_config.aoi_width_m  / 2.0;
 
-// GPS origin used for local <-> global conversion.
+// GPS anchor used for local <-> global conversion.
 local origin_lat = terrain_config.lat;
 local origin_lon = terrain_config.lon;
 local origin_alt = terrain_config.origin_alt;
-local gps_origin_is_center =
-  if std.objectHas(terrain_config, "origin_is_center")
-  then terrain_config.origin_is_center
-  else true;
 local gps_origin_offset = [
-  if gps_origin_is_center then cx else 0.0,
-  if gps_origin_is_center then cy else 0.0,
+  cx,
+  cy,
   0.0,
 ];
-
-// Approximate metre offset -> lat/lon delta for the config origin
-local meters_per_deg_lat = 111320.0;
-local meters_per_deg_lon = 111320.0 * std.cos(origin_lat * 3.141592653589793 / 180.0);
-
-// GPS helpers (flat-earth approximation around origin).
-// alt is optional; if omitted we use origin_alt and rely on runtime snap_to_terrain.
-local gps_to_local(lat, lon, alt=null) =
-  local dx = (lon - origin_lon) * meters_per_deg_lon;
-  local dy = (lat - origin_lat) * meters_per_deg_lat;
-  local z = if alt != null then alt - origin_alt else 0.0;
-  [gps_origin_offset[0] + dx, gps_origin_offset[1] + dy, z];
-
-local offset_to_gps(dx_m, dy_m, alt=null) = {
-  lat: origin_lat + dy_m / meters_per_deg_lat,
-  lon: origin_lon + dx_m / meters_per_deg_lon,
-  alt: if alt != null then alt else origin_alt,
-};
 
 local clamp(v, lo, hi) = std.max(lo, std.min(hi, v));
 
@@ -356,10 +334,6 @@ local clamp_rect_origin(origin, w, h) = [
   clamp(origin[1], 0.0, terrain_config.aoi_width_m - h),
   origin[2],
 ];
-
-local gps_to_local_checked(lat, lon, alt=null) =
-  local p = gps_to_local(lat, lon, alt);
-  if use_gps_positions && gps_clamp_to_aoi then clamp_to_aoi(p) else p;
 
 // Glades/ponds are shared across forest + spawn placement.
 // GPS-only setup: centres are defined directly in GPS (lat/lon degrees),
@@ -520,33 +494,6 @@ local glade_rect_origin(i, w, h, fallback_origin) =
   if use_gps_positions && gps_clamp_to_aoi then clamp_rect_origin(p, w, h) else p;
 
 // Base carter position (shared with drones)
-local carter_pos(i) =
-  local gps = gps_item(carter_gps, i);
-  if gps != null
-  then gps_to_local_checked(gps.lat, gps.lon, gps.alt)
-  else glade_pos(
-    i + num_people,
-    0.0,
-    [gps_origin_offset[0] + i * fallback_carter_stride_m, gps_origin_offset[1] + fallback_carter_row_m]
-  );
-
-local people_pos(i) =
-  local gps = gps_item(people_gps, i);
-  if gps != null
-  then gps_to_local_checked(gps.lat, gps.lon, gps.alt)
-  else glade_pos(
-    i,
-    0.1,
-    [gps_origin_offset[0] + i * fallback_people_stride_m, gps_origin_offset[1] + fallback_people_row_m]
-  );
-
-// Drone positions: distributed around carters
-local drone_offset(i) =
-  local k = i - 1;
-  local angle = k * 2.399963229728653; // golden angle
-  local r = 1.5;
-  [r * std.cos(angle), r * std.sin(angle), 0.0];
-
 local drone_pose(i) =
   local gps = gps_item(drone_gps, i);
   {

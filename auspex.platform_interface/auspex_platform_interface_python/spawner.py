@@ -186,8 +186,7 @@ class Spawner:
         setup_physics(hz=physics_hz)
 
     def _set_global_gps_origin(self) -> None:
-        # Set the Pegasus global GPS origin so all vehicles and GPS sensors
-        # reference the terrain's lat/lon as (0,0,0).
+        # Set the Pegasus global GPS origin to the canonical AOI centre anchor.
         try:
             tc = self._terrain_config
             self.pegasus_interface.set_global_coordinates(
@@ -355,8 +354,10 @@ class Spawner:
                 stage=stage,
                 terrain_prim_path=terrain_path,
                 cfg=geo_cfg,
-                # The terrain mesh (0,0) is the SW corner of the AOI;
-                # the GPS origin (lat,lon) is the centre, so offset by half-AOI.
+                # Canonical convention:
+                # - config lat/lon are the AOI centre
+                # - terrain-local (0,0) is the south-west corner of the mesh
+                # Therefore the AOI-centre GPS anchor sits at half-AOI in terrain-local meters.
                 terrain_xy_offset_m=(
                     float(tc["aoi_length_m"]) / 2.0,
                     float(tc["aoi_width_m"]) / 2.0,

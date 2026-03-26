@@ -11,7 +11,9 @@ def utm_epsg_from_lonlat(lon: float, lat: float) -> str:
 
 @dataclass
 class GeoRefConfig:
-    # GPS anchor for terrain-local (0,0,0)
+    # GPS anchor used by the terrain conversion model.
+    # In this codebase, this is the AOI centre; terrain-local (0,0)
+    # may be elsewhere depending on terrain_xy_offset_m.
     origin_lat: float
     origin_lon: float
     origin_alt: float = 0.0
@@ -33,6 +35,8 @@ class TerrainGeoConverter:
     Definitions:
       - ENU: East, North, Up (meters)
       - terrain-local: terrain coordinates in the current stage's units
+      - terrain_xy_offset_m: terrain-local coordinates, in meters, of the
+        GPS anchor defined by GeoRefConfig.origin_lat/origin_lon/origin_alt
 
     yaw convention (important):
       ENU = Rz(yaw) * TERRAIN
