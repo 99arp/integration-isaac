@@ -1,4 +1,4 @@
-*/*/__pycache__/
+__pycache__/
 *.pyc
 *.pyo
 auspex.platform_interface/auspex_platform_interface_python/cache*

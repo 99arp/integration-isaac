@@ -1,0 +1,45 @@
+function(settings, terrain)
+  local placement = terrain.placement;
+
+  local gps_item(list, i) =
+    if list != null && std.length(list) >= i then list[i - 1] else null;
+
+  local person(i) =
+    local gps = gps_item(placement.people_gps, i);
+    local targets =
+      if std.length(placement.people_targets_gps) >= i then placement.people_targets_gps[i - 1] else null;
+    {
+      stage_prefix: "Person_" + std.toString(i),
+      character_name: "male_adult_police_04",
+      lat: gps.lat,
+      lon: gps.lon,
+      alt: gps.alt,
+      spawn_in_glade: settings.people_spawn_in_glade,
+      targets_gps: targets,
+      loop: settings.people_loop_targets,
+      speed: 1.0,
+    };
+
+  local carter(i) =
+    local gps = gps_item(placement.carter_gps, i);
+    local targets =
+      if std.length(placement.carter_targets_gps) >= i then placement.carter_targets_gps[i - 1] else null;
+    {
+      stage_prefix: "Carter_" + std.toString(i),
+      lat: gps.lat,
+      lon: gps.lon,
+      alt: gps.alt,
+      spawn_in_glade: settings.carter_spawn_in_glade,
+      init_yaw: 0.0,
+      usd_path: null,
+      targets_gps: targets,
+      loop: settings.carter_loop_targets,
+      speed: 1.0,
+      min_clearance_m: 1.0,
+      startup_settle_time_s: 1.0,
+    };
+
+  {
+    people: [person(i) for i in std.range(1, settings.num_people)],
+    carters: [carter(i) for i in std.range(1, settings.num_carters)],
+  }
