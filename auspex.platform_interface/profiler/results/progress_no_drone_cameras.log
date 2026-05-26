@@ -1,0 +1,280 @@
+[16:40:27] simulation_app_ready
+[16:40:27] enabling_extension:pegasus.simulator
+[16:40:34] pegasus_enabled
+[16:40:34] enabling_extension:omni.kit.environment.core
+[16:40:34] environment_core_enabled
+[16:40:34] auspex_imports_ready
+[16:40:35] spawner_created scenario=no_drone_cameras
+[16:40:35] timeline_play_started
+[16:41:04] spawn_task_done spawn_complete=True play_task_done=True
+[16:41:11] warmup_complete after 5s
+[16:41:11] enabling_extension:omni.kit.profiler.tracy
+[16:41:11] tracy_capture_started file=/home/qnc/Desktop/pip_isaacsim/env_isaacsim/lib/python3.11/site-packages/isaacsim/extsUser/auspex.platform_interface/profiler/results/tracy_no_drone_cameras.tracy
+[16:41:11] profile_monitor_unavailable:Failed to acquire interface: carb::profiler::IProfileMonitor (pluginName: nullptr)
+[16:41:11] profiler_cpu_unavailable:Failed to acquire interface: carb::profiler::IProfiler (pluginName: carb.profiler-cpu.plugin)
+[16:41:21] summary_written file=/home/qnc/Desktop/pip_isaacsim/env_isaacsim/lib/python3.11/site-packages/isaacsim/extsUser/auspex.platform_interface/profiler/results/summary_no_drone_cameras.json
+[16:41:21] {
+  "scenario": "no_drone_cameras",
+  "tracy_file": "/home/qnc/Desktop/pip_isaacsim/env_isaacsim/lib/python3.11/site-packages/isaacsim/extsUser/auspex.platform_interface/profiler/results/tracy_no_drone_cameras.tracy",
+  "frames_captured": 449,
+  "avg_fps_sampled": 47.017,
+  "p95_fps_sampled": 61.469,
+  "app_ms_avg": 22.293,
+  "app_ms_p95": 29.243,
+  "gpu_ms_avg": 7.926,
+  "gpu_ms_p95": 9.627,
+  "physics_ms_avg": 7.556,
+  "physics_ms_p95": 9.698,
+  "render_ms_avg": 0.0,
+  "render_ms_p95": 0.0,
+  "drone_count": 2,
+  "drone_camera_count": 0,
+  "cameras_per_drone": {
+    "Drone_1": 0,
+    "Drone_2": 0
+  },
+  "carter_render_products": {
+    "enabled": false,
+    "camera_count": 0,
+    "render_product_count": 0,
+    "camera_paths": [],
+    "render_product_paths": [],
+    "resolution": [
+      640,
+      480
+    ]
+  },
+  "top_cpu_nodes": [],
+  "top_gpu_nodes": [
+    {
+      "name": "RTX Rendering: [F: 3]",
+      "avg_ms": 7.934,
+      "max_ms": 11.972,
+      "samples": 113
+    },
+    {
+      "name": "RTX Rendering: [F: 2]",
+      "avg_ms": 7.931,
+      "max_ms": 10.923,
+      "samples": 112
+    },
+    {
+      "name": "RTX Rendering: [F: 1]",
+      "avg_ms": 7.922,
+      "max_ms": 11.208,
+      "samples": 112
+    },
+    {
+      "name": "RTX Rendering: [F: 0]",
+      "avg_ms": 7.91,
+      "max_ms": 11.207,
+      "samples": 112
+    },
+    {
+      "name": "widget_viewport_ViewportTexture_0_1280x720_v0g0",
+      "avg_ms": 5.756,
+      "max_ms": 9.171,
+      "samples": 449
+    },
+    {
+      "name": "RTX Render Tile",
+      "avg_ms": 5.108,
+      "max_ms": 8.261,
+      "samples": 449
+    },
+    {
+      "name": "Update GPU SceneDb AccelStruct",
+      "avg_ms": 0.533,
+      "max_ms": 0.597,
+      "samples": 449
+    },
+    {
+      "name": "Update GPU SceneDb Instances",
+      "avg_ms": 0.181,
+      "max_ms": 0.269,
+      "samples": 449
+    },
+    {
+      "name": "Spatial HashGrid: CombineHashmaps",
+      "avg_ms": 0.106,
+      "max_ms": 0.678,
+      "samples": 898
+    },
+    {
+      "name": "Outline Dispatch",
+      "avg_ms": 0.079,
+      "max_ms": 0.285,
+      "samples": 449
+    },
+    {
+      "name": "Selection first pass RT",
+      "avg_ms": 0.06,
+      "max_ms": 0.916,
+      "samples": 449
+    },
+    {
+      "name": "Selection final pass RT",
+      "avg_ms": 0.058,
+      "max_ms": 0.508,
+      "samples": 449
+    },
+    {
+      "name": "Spatial HashGrid: EvictEntries",
+      "avg_ms": 0.054,
+      "max_ms": 0.39,
+      "samples": 898
+    },
+    {
+      "name": "Prepare GPU Scene Instance Data",
+      "avg_ms": 0.049,
+      "max_ms": 0.092,
+      "samples": 449
+    },
+    {
+      "name": "Cached PT ClearNew",
+      "avg_ms": 0.026,
+      "max_ms": 0.083,
+      "samples": 898
+    }
+  ]
+}
+[17:16:30] simulation_app_ready
+[17:16:30] enabling_extension:pegasus.simulator
+[17:16:32] pegasus_enabled
+[17:16:32] enabling_extension:omni.kit.environment.core
+[17:16:32] environment_core_enabled
+[17:16:33] auspex_imports_ready
+[17:16:33] spawner_created scenario=no_drone_cameras
+[17:16:33] timeline_play_started
+[17:17:10] spawn_task_done spawn_complete=True play_task_done=True
+[17:17:16] warmup_complete after 5s
+[17:17:16] enabling_extension:omni.kit.profiler.tracy
+[17:17:16] tracy_capture_started file=/home/qnc/Desktop/pip_isaacsim/env_isaacsim/lib/python3.11/site-packages/isaacsim/extsUser/auspex.platform_interface/profiler/results/tracy_no_drone_cameras.tracy
+[17:17:16] profile_monitor_unavailable:Failed to acquire interface: carb::profiler::IProfileMonitor (pluginName: nullptr)
+[17:17:16] profiler_cpu_unavailable:Failed to acquire interface: carb::profiler::IProfiler (pluginName: carb.profiler-cpu.plugin)
+[17:17:26] summary_written file=/home/qnc/Desktop/pip_isaacsim/env_isaacsim/lib/python3.11/site-packages/isaacsim/extsUser/auspex.platform_interface/profiler/results/summary_no_drone_cameras.json
+[17:17:26] {
+  "scenario": "no_drone_cameras",
+  "tracy_file": "/home/qnc/Desktop/pip_isaacsim/env_isaacsim/lib/python3.11/site-packages/isaacsim/extsUser/auspex.platform_interface/profiler/results/tracy_no_drone_cameras.tracy",
+  "frames_captured": 542,
+  "avg_fps_sampled": 63.884,
+  "p95_fps_sampled": 111.057,
+  "app_ms_avg": 18.461,
+  "app_ms_p95": 29.71,
+  "gpu_ms_avg": 13.533,
+  "gpu_ms_p95": 17.18,
+  "physics_ms_avg": 4.337,
+  "physics_ms_p95": 10.227,
+  "render_ms_avg": 0.0,
+  "render_ms_p95": 0.0,
+  "drone_count": 2,
+  "drone_camera_count": 0,
+  "cameras_per_drone": {
+    "Drone_1": 0,
+    "Drone_2": 0
+  },
+  "carter_render_products": {
+    "enabled": false,
+    "camera_count": 0,
+    "render_product_count": 0,
+    "camera_paths": [],
+    "render_product_paths": [],
+    "resolution": [
+      640,
+      480
+    ]
+  },
+  "top_cpu_nodes": [],
+  "top_gpu_nodes": [
+    {
+      "name": "RTX Rendering: [F: 1]",
+      "avg_ms": 13.859,
+      "max_ms": 17.711,
+      "samples": 136
+    },
+    {
+      "name": "RTX Rendering: [F: 0]",
+      "avg_ms": 13.689,
+      "max_ms": 19.025,
+      "samples": 135
+    },
+    {
+      "name": "RTX Rendering: [F: 2]",
+      "avg_ms": 13.299,
+      "max_ms": 18.209,
+      "samples": 136
+    },
+    {
+      "name": "RTX Rendering: [F: 3]",
+      "avg_ms": 13.293,
+      "max_ms": 17.439,
+      "samples": 135
+    },
+    {
+      "name": "widget_viewport_ViewportTexture_0_1280x720_v0g0",
+      "avg_ms": 11.505,
+      "max_ms": 15.569,
+      "samples": 542
+    },
+    {
+      "name": "RTX Render Tile",
+      "avg_ms": 9.562,
+      "max_ms": 13.507,
+      "samples": 542
+    },
+    {
+      "name": "Update GPU SceneDb AccelStruct",
+      "avg_ms": 0.75,
+      "max_ms": 3.681,
+      "samples": 542
+    },
+    {
+      "name": "Spatial HashGrid: CombineHashmaps",
+      "avg_ms": 0.524,
+      "max_ms": 3.606,
+      "samples": 1084
+    },
+    {
+      "name": "Selection first pass RT",
+      "avg_ms": 0.18,
+      "max_ms": 2.866,
+      "samples": 542
+    },
+    {
+      "name": "Update GPU SceneDb Instances",
+      "avg_ms": 0.161,
+      "max_ms": 0.215,
+      "samples": 542
+    },
+    {
+      "name": "Selection final pass RT",
+      "avg_ms": 0.14,
+      "max_ms": 2.591,
+      "samples": 542
+    },
+    {
+      "name": "Spatial HashGrid: EvictEntries",
+      "avg_ms": 0.088,
+      "max_ms": 2.621,
+      "samples": 1084
+    },
+    {
+      "name": "Outline Dispatch",
+      "avg_ms": 0.085,
+      "max_ms": 2.341,
+      "samples": 542
+    },
+    {
+      "name": "Cached PT ClearNew",
+      "avg_ms": 0.069,
+      "max_ms": 2.566,
+      "samples": 1084
+    },
+    {
+      "name": "Prepare GPU Scene Instance Data",
+      "avg_ms": 0.044,
+      "max_ms": 0.047,
+      "samples": 542
+    }
+  ]
+}

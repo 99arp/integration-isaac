@@ -297,7 +297,6 @@ class Person:
             prim = prims.create_prim(Person.character_root_prim_path + "/Biped_Setup", "Xform", usd_path=Person.assets_root_path + "/Biped_Setup.usd")
             prim.GetAttribute("visibility").Set("invisible")
 
-
     def add_animation_graph_to_agent(self):
 
         # Get the animation graph that we are going to add to the person

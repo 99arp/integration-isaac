@@ -40,6 +40,7 @@ class PeopleSpawner(BaseSpawner):
                 stage_prefix=stage_prefix,
                 character_name=character_name,
                 init_pos=position,
+                init_yaw=person_cfg.get("init_yaw", 0.0),
                 controller=controller,
             )
             self.spawned.append(person)

@@ -15,8 +15,13 @@ from ..utils.terminal_logger import warn
 class SimpleCarterController:
 	"""Minimal waypoint controller for a Carter-like robot."""
 
+	# Throttle ROS spin/pose publishing to this period instead of running it every
+	# physics step (was 60 Hz per agent, a measured main-thread cost).
+	_ROS_PUBLISH_PERIOD_S: float = 1.0 / 10.0
+
 	def __init__(self, default_speed: float = 1.0) -> None:
 		self._robot = None
+		self._ros_accum: float = 0.0
 		self._default_speed = float(default_speed)
 		self._pending_target: Optional[tuple[np.ndarray, float]] = None
 		self._queue: list[tuple[np.ndarray, float]] = []
@@ -68,18 +73,21 @@ class SimpleCarterController:
 	def update(self, dt: float) -> None:
 		if self._robot is None:
 			return
-		rclpy.spin_once(self._node, timeout_sec=0.0)
-  
-		pos = self._robot.get_position()   # returns np.array([x,y,z])
-		yaw = self._robot.get_yaw()
-		msg = PoseStamped()
-		msg.header.stamp = self._node.get_clock().now().to_msg()
-		msg.header.frame_id = "world" 
-		msg.pose.position.x = float(pos[0])
-		msg.pose.position.y = float(pos[1])
-		msg.pose.position.z = float(pos[2])
-		msg.pose.orientation.w = 1.0 # no yaw yet
-		self.pose_publisher.publish(msg)
+		# Throttle ROS spin + pose publish; waypoint logic below still runs every step.
+		self._ros_accum += dt
+		if self._ros_accum >= self._ROS_PUBLISH_PERIOD_S:
+			self._ros_accum = 0.0
+			rclpy.spin_once(self._node, timeout_sec=0.0)
+			pos = self._robot.get_position()   # returns np.array([x,y,z])
+			yaw = self._robot.get_yaw()
+			msg = PoseStamped()
+			msg.header.stamp = self._node.get_clock().now().to_msg()
+			msg.header.frame_id = "world"
+			msg.pose.position.x = float(pos[0])
+			msg.pose.position.y = float(pos[1])
+			msg.pose.position.z = float(pos[2])
+			msg.pose.orientation.w = 1.0  # no yaw yet
+			self.pose_publisher.publish(msg)
   
 		if self._pending_target is not None:
 			target, speed = self._pending_target

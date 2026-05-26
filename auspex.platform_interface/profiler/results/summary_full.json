@@ -1,0 +1,125 @@
+{
+  "scenario": "full",
+  "tracy_file": "/home/qnc/Desktop/pip_isaacsim/env_isaacsim/lib/python3.11/site-packages/isaacsim/extsUser/auspex.platform_interface/profiler/results/tracy_full.tracy",
+  "frames_captured": 482,
+  "avg_fps_sampled": 53.681,
+  "p95_fps_sampled": 83.207,
+  "app_ms_avg": 20.74,
+  "app_ms_p95": 31.619,
+  "gpu_ms_avg": 16.997,
+  "gpu_ms_p95": 19.359,
+  "physics_ms_avg": 4.03,
+  "physics_ms_p95": 8.98,
+  "render_ms_avg": 0.0,
+  "render_ms_p95": 0.0,
+  "drone_count": 2,
+  "drone_camera_count": 2,
+  "cameras_per_drone": {
+    "Drone_1": 1,
+    "Drone_2": 1
+  },
+  "carter_render_products": {
+    "enabled": false,
+    "camera_count": 0,
+    "render_product_count": 0,
+    "camera_paths": [],
+    "render_product_paths": [],
+    "resolution": [
+      640,
+      480
+    ]
+  },
+  "top_cpu_nodes": [],
+  "top_gpu_nodes": [
+    {
+      "name": "RTX Rendering: [F: 3]",
+      "avg_ms": 16.945,
+      "max_ms": 19.604,
+      "samples": 120
+    },
+    {
+      "name": "RTX Rendering: [F: 1]",
+      "avg_ms": 16.872,
+      "max_ms": 19.157,
+      "samples": 121
+    },
+    {
+      "name": "RTX Rendering: [F: 0]",
+      "avg_ms": 15.468,
+      "max_ms": 18.933,
+      "samples": 120
+    },
+    {
+      "name": "RTX Rendering: [F: 2]",
+      "avg_ms": 15.404,
+      "max_ms": 19.269,
+      "samples": 121
+    },
+    {
+      "name": "widget_viewport_ViewportTexture_0_1280x720_v0g0",
+      "avg_ms": 5.275,
+      "max_ms": 6.516,
+      "samples": 482
+    },
+    {
+      "name": "iverseKit/HydraTextures/Replicator_640x480_v1g0",
+      "avg_ms": 4.395,
+      "max_ms": 6.158,
+      "samples": 482
+    },
+    {
+      "name": "rseKit/HydraTextures/Replicator_01_640x480_v2g0",
+      "avg_ms": 4.38,
+      "max_ms": 5.612,
+      "samples": 482
+    },
+    {
+      "name": "RTX Render Tile",
+      "avg_ms": 3.803,
+      "max_ms": 6.094,
+      "samples": 1446
+    },
+    {
+      "name": "OmniGraph Post Processing",
+      "avg_ms": 0.821,
+      "max_ms": 2.327,
+      "samples": 482
+    },
+    {
+      "name": "Synthetic Image Data RT",
+      "avg_ms": 0.645,
+      "max_ms": 1.351,
+      "samples": 964
+    },
+    {
+      "name": "Update GPU SceneDb AccelStruct",
+      "avg_ms": 0.48,
+      "max_ms": 0.528,
+      "samples": 482
+    },
+    {
+      "name": "Update GPU SceneDb Instances",
+      "avg_ms": 0.159,
+      "max_ms": 0.216,
+      "samples": 482
+    },
+    {
+      "name": "Spatial HashGrid: CombineHashmaps",
+      "avg_ms": 0.132,
+      "max_ms": 0.625,
+      "samples": 2892
+    },
+    {
+      "name": "Spatial HashGrid: EvictEntries",
+      "avg_ms": 0.053,
+      "max_ms": 0.709,
+      "samples": 2892
+    },
+    {
+      "name": "Prepare GPU Scene Instance Data",
+      "avg_ms": 0.043,
+      "max_ms": 0.046,
+      "samples": 482
+    }
+  ]
+}

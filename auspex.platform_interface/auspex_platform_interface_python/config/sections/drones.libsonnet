@@ -163,8 +163,8 @@ function(settings, terrain)
       },
       camera_defaults: {
         FPS: 10,
-        Width: 640,
-        Height: 480,
+        Width: 480,
+        Height: 320,
       },
       [if i == 1 then "light"]: searchlight,
       sensors: {
