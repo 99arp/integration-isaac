@@ -45,7 +45,10 @@ class CarterSpawner(BaseSpawner):
             yaw = carter_cfg.get('init_yaw', 0.0)
             usd_path = carter_cfg.get('usd_path')
 
-            controller = SimpleCarterController(default_speed=carter_cfg.get('speed', 1.0))
+            controller = SimpleCarterController(
+                default_speed=carter_cfg.get('speed', 1.0),
+                clearance_m=float(carter_cfg.get('clearance_m', 0.7)),
+            )
             robot = CarterRobot(
                 stage_prefix=stage_prefix,
                 init_pos=position,

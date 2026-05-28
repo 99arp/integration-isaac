@@ -12,6 +12,7 @@ from .utils.log_viewer import LogViewer
 from .objects.vegetation import Forest
 from .core.default_scene_manager import DefaultSceneManager
 from .core.geo_ref import GeoRefConfig, TerrainGeoConverter
+from .core.tree_avoidance import build_tree_field_from_instancer, clear_tree_field, set_tree_field
 from .objects.vegetation.forest_config import forest_config_from_dict
 from .utils.physics import setup_physics
 from .utils.position_helper import ensure_terrain_collider
@@ -57,6 +58,7 @@ class Spawner:
         self._force_rebuild = False
         self.spawned_drones = self._drone_spawner.spawned
         self._startup_view_cfg = self.config.get("startup_view", {}) or {}
+        self._avoidance_config = self.config.get("avoidance", {}) or {}
         self._ctx = None
         try:
             rclpy.init()
@@ -85,6 +87,7 @@ class Spawner:
         # Stop the log viewer first
         #self._log_viewer.stop()
 
+        clear_tree_field()
         ctx = self._ctx or self._build_ctx()
         self._drone_spawner.clear(ctx)
         self._people_spawner.clear(ctx)
@@ -229,6 +232,36 @@ class Spawner:
         )
         await self.spawn_people(ctx)
         await self.spawn_carters(ctx)
+        self._setup_tree_avoidance(ctx)
+
+    def _setup_tree_avoidance(self, ctx) -> None:
+        """Publish the tree obstacle field so controllers route legs around trunks."""
+        av_cfg = dict(self._avoidance_config)
+        if not av_cfg.get("enabled", True):
+            clear_tree_field()
+            return
+
+        stage = omni.usd.get_context().get_stage()
+        try:
+            fcfg = forest_config_from_dict(self._forest_config, geo_converter=ctx.geo_converter)
+            instancer_path = f"{fcfg.root_path.rstrip('/')}/{fcfg.instancer_path}"
+            field = build_tree_field_from_instancer(
+                stage,
+                instancer_path,
+                trunk_radius_m=float(av_cfg.get("trunk_radius_m", 0.45)),
+            )
+        except Exception as e:
+            warn(f"[Spawner] Tree avoidance setup failed; agents use straight paths: {e}")
+            clear_tree_field()
+            return
+
+        if field is None or field.count == 0:
+            info("[Spawner] Tree avoidance: no trees found; agents use straight paths.")
+            clear_tree_field()
+            return
+
+        set_tree_field(field)
+        info(f"[Spawner] Tree avoidance active around {field.count} trees.")
 
     async def _load_scene_with_cache(self) -> bool:
         used_cache = False
@@ -259,6 +292,7 @@ class Spawner:
             warn(f"[Spawner] Scene cache save failed: {e}")
 
     def _clear_spawned_agents(self) -> None:
+        clear_tree_field()
         ctx = self._ctx or self._build_ctx()
         for spawner in (self._people_spawner, self._carter_spawner, self._drone_spawner):
             try:
