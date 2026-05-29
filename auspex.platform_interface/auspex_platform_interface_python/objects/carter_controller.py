@@ -9,7 +9,7 @@ import rclpy
 from geometry_msgs.msg import PoseStamped
 
 from std_msgs.msg import Float32MultiArray
-from ..core.tree_avoidance import tree_field
+from ..core.agent_registry import route_avoiding, update_agent
 from ..utils.terminal_logger import warn
 
 
@@ -19,22 +19,34 @@ class SimpleCarterController:
 	# Throttle ROS spin/pose publishing to this period instead of running it every
 	# physics step (was 60 Hz per agent, a measured main-thread cost).
 	_ROS_PUBLISH_PERIOD_S: float = 1.0 / 10.0
+	# Re-route the current leg this often so detours track agents that have moved.
+	_REROUTE_PERIOD_S: float = 0.5
 
-	def __init__(self, default_speed: float = 1.0, clearance_m: float = 0.7) -> None:
+	def __init__(
+		self,
+		default_speed: float = 1.0,
+		clearance_m: float = 0.7,
+		agent_radius_m: float = 0.5,
+	) -> None:
 		self._robot = None
 		self._ros_accum: float = 0.0
+		self._reroute_accum: float = 0.0
 		self._default_speed = float(default_speed)
 		self._clearance_m = float(clearance_m)
+		self._agent_radius_m = float(agent_radius_m)
+		self._agent_name: str = ""
 		# High-level goals plus a cursor over them; the queue holds the routed
-		# low-level waypoints (tree detours + goal) for the current leg.
+		# low-level waypoints (tree/agent detours + goal) for the current leg.
 		self._goals: list[np.ndarray] = []
 		self._goal_idx: int = 0
+		self._active_goal: Optional[np.ndarray] = None
 		self._loop_enabled: bool = False
 		self._speed: float = self._default_speed
 		self._queue: list[tuple[np.ndarray, float]] = []
 
 	def initialize(self, robot) -> None:
 		self._robot = robot
+		self._agent_name = self._robot.ros_topic_identifier
 		self._node = rclpy.create_node(f"carter_controller_{self._robot.ros_topic_identifier}")
 		self.pose_publisher = self._node.create_publisher(PoseStamped, f"/{self._robot.ros_topic_identifier}/pose", 10)
 		self.target_subscriber = self._node.create_subscription(Float32MultiArray, f"/{self._robot.ros_topic_identifier}/set_target", self.target_callback, 10)
@@ -70,6 +82,8 @@ class SimpleCarterController:
 		self._queue.clear()
 		self._goals = []
 		self._goal_idx = 0
+		self._active_goal = None
+		self._reroute_accum = 0.0
 		self._loop_enabled = False
 		self._speed = self._default_speed
 
@@ -84,17 +98,24 @@ class SimpleCarterController:
 		return goal
 
 	def _refill_queue(self) -> bool:
-		"""Route the next leg from the current position into the waypoint queue."""
+		"""Advance to the next high-level goal and route the leg to it."""
 		goal = self._next_goal()
 		if goal is None:
+			self._active_goal = None
+			return False
+		self._active_goal = goal
+		return self._route_active()
+
+	def _route_active(self) -> bool:
+		"""(Re)route the current active goal around trees and other agents."""
+		if self._active_goal is None:
 			return False
 		current = self._robot.get_position()
-		field = tree_field()
-		if field is not None and field.count:
-			points = field.route(current, goal, clearance=self._clearance_m)
-		else:
-			points = [[float(goal[0]), float(goal[1]), float(goal[2])]]
+		points = route_avoiding(
+			self._agent_name, current, self._active_goal, clearance=self._clearance_m
+		)
 		self._queue = [(np.array(p, dtype=float), self._speed) for p in points]
+		self._reroute_accum = 0.0
 		return bool(self._queue)
 
 	def update(self, dt: float) -> None:
@@ -106,6 +127,8 @@ class SimpleCarterController:
 			self._ros_accum = 0.0
 			rclpy.spin_once(self._node, timeout_sec=0.0)
 			pos = self._robot.get_position()   # returns np.array([x,y,z])
+			# Publish our live position so other agents route around us.
+			update_agent(self._agent_name, float(pos[0]), float(pos[1]), self._agent_radius_m)
 			yaw = self._robot.get_yaw()
 			msg = PoseStamped()
 			msg.header.stamp = self._node.get_clock().now().to_msg()
@@ -118,6 +141,13 @@ class SimpleCarterController:
 
 		if not self._queue and not self._refill_queue():
 			return
+
+		# Re-route the active leg periodically so detours follow agents that moved.
+		self._reroute_accum += dt
+		if self._reroute_accum >= self._REROUTE_PERIOD_S:
+			self._route_active()
+			if not self._queue:
+				return
 
 		current = self._robot.get_position()
 		target, speed = self._queue[0]

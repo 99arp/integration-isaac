@@ -35,7 +35,10 @@ class PeopleSpawner(BaseSpawner):
             position, _ = ctx.snap_to_terrain(position)
 
             character_name = person_cfg.get("character_name", None)
-            controller = SimplePeopleController(clearance_m=float(person_cfg.get("clearance_m", 0.5)))
+            controller = SimplePeopleController(
+                clearance_m=float(person_cfg.get("clearance_m", 0.5)),
+                agent_radius_m=float(person_cfg.get("agent_radius_m", 0.35)),
+            )
             person = Person(
                 stage_prefix=stage_prefix,
                 character_name=character_name,

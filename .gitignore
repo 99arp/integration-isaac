@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 *.pyo
 auspex.platform_interface/auspex_platform_interface_python/cache*
+auspex.platform_interface/auspex_platform_interface_python/config/runtime_tree_field.json

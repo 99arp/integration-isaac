@@ -12,7 +12,7 @@ local settings = {
   num_carters: 2,
   base_port: 5555,
   base_log_port: 6000,
-  physics_hz: 30,
+  physics_hz: 60,
   cache_root: "cache",
   px4_dir: "/home/qnc/PX4-Autopilot",
   default_publish_mode: "ros",

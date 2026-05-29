@@ -48,6 +48,7 @@ class CarterSpawner(BaseSpawner):
             controller = SimpleCarterController(
                 default_speed=carter_cfg.get('speed', 1.0),
                 clearance_m=float(carter_cfg.get('clearance_m', 0.7)),
+                agent_radius_m=float(carter_cfg.get('agent_radius_m', 0.5)),
             )
             robot = CarterRobot(
                 stage_prefix=stage_prefix,

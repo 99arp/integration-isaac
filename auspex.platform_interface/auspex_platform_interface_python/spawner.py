@@ -12,7 +12,14 @@ from .utils.log_viewer import LogViewer
 from .objects.vegetation import Forest
 from .core.default_scene_manager import DefaultSceneManager
 from .core.geo_ref import GeoRefConfig, TerrainGeoConverter
-from .core.tree_avoidance import build_tree_field_from_instancer, clear_tree_field, set_tree_field
+from .core.agent_registry import clear_agent_registry
+from .core.tree_avoidance import (
+    build_tree_field_from_instancer,
+    clear_tree_field,
+    dump_tree_field,
+    set_tree_field,
+    tree_field_dump_path,
+)
 from .objects.vegetation.forest_config import forest_config_from_dict
 from .utils.physics import setup_physics
 from .utils.position_helper import ensure_terrain_collider
@@ -88,6 +95,7 @@ class Spawner:
         #self._log_viewer.stop()
 
         clear_tree_field()
+        clear_agent_registry()
         ctx = self._ctx or self._build_ctx()
         self._drone_spawner.clear(ctx)
         self._people_spawner.clear(ctx)
@@ -263,6 +271,21 @@ class Spawner:
         set_tree_field(field)
         info(f"[Spawner] Tree avoidance active around {field.count} trees.")
 
+        try:
+            canopy_range = self._forest_config.get("canopy_height_range_m") or [10.0, 30.0]
+            canopy_top = float(canopy_range[-1])
+            dump_path = tree_field_dump_path()
+            dump_tree_field(
+                field,
+                dump_path,
+                canopy_top_m=canopy_top,
+                clearance_m=float(av_cfg.get("drone_clearance_m", 1.5)),
+                margin_m=float(av_cfg.get("margin_m", 0.1)),
+            )
+            info(f"[Spawner] Tree field dumped for drone avoidance -> {dump_path}")
+        except Exception as e:
+            warn(f"[Spawner] Tree field dump failed; drones use straight paths: {e}")
+
     async def _load_scene_with_cache(self) -> bool:
         used_cache = False
         if self._scene_cache.enabled and not self._force_rebuild and self._scene_cache.exists():
@@ -293,6 +316,7 @@ class Spawner:
 
     def _clear_spawned_agents(self) -> None:
         clear_tree_field()
+        clear_agent_registry()
         ctx = self._ctx or self._build_ctx()
         for spawner in (self._people_spawner, self._carter_spawner, self._drone_spawner):
             try:
