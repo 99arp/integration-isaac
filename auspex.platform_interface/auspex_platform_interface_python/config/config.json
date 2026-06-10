@@ -130,8 +130,8 @@
             "alt": 1,
             "camera_defaults": {
                "FPS": 10,
-               "Height": 480,
-               "Width": 640
+               "Height": 240,
+               "Width": 320
             },
             "lat": 47.836312,
             "light": {
@@ -179,7 +179,7 @@
                ],
                "num_rotors": 4,
                "px4_autolaunch": true,
-               "px4_dir": "/home/qnc/PX4-Autopilot",
+               "px4_dir": "/home/qnc/Desktop/PX4-Autopilot",
                "update_rate": 60,
                "vehicle_id": 1,
                "zero_position_armed": [
@@ -243,8 +243,8 @@
             "alt": 1,
             "camera_defaults": {
                "FPS": 10,
-               "Height": 480,
-               "Width": 640
+               "Height": 240,
+               "Width": 320
             },
             "lat": 47.836362000000001,
             "lon": 11.614409999999999,
@@ -266,7 +266,7 @@
                ],
                "num_rotors": 4,
                "px4_autolaunch": true,
-               "px4_dir": "/home/qnc/PX4-Autopilot",
+               "px4_dir": "/home/qnc/Desktop/PX4-Autopilot",
                "update_rate": 60,
                "vehicle_id": 2,
                "zero_position_armed": [
@@ -331,7 +331,8 @@
             20,
             20
          ],
-         "canopy_density_per_m2": 0.125,
+         "canopy_density_per_m2": 0.05,
+         "canopy_max_instances": 500,
          "canopy_height_range_m": [
             10,
             30
@@ -340,7 +341,7 @@
             0.29999999999999999,
             1.1499999999999999
          ],
-         "canopy_min_spacing_m": 4,
+         "canopy_min_spacing_m": 3,
          "canopy_random_yaw": false,
          "debris_cluster_density_per_m2": 0.00059999999999999995,
          "debris_cluster_radius_m": 2,
@@ -353,8 +354,8 @@
             0.80000000000000004,
             1.2
          ],
-         "debris_max_clusters": 500,
-         "debris_max_instances": 3000,
+         "debris_max_clusters": 50,
+         "debris_max_instances": 300,
          "debris_min_spacing_m": 0.25,
          "debris_models": [ ],
          "debris_prototype_root": "DebrisPrototypes",
@@ -367,7 +368,7 @@
             0.69999999999999996,
             1.2
          ],
-         "glade_grass_max_instances": 5000,
+         "glade_grass_max_instances": 1000,
          "glade_grass_min_spacing_m": 0.40000000000000002,
          "glade_grass_prototype_root": "GladeGrassPrototypes",
          "glade_grass_random_yaw": true,
@@ -388,13 +389,13 @@
                "radius_m": 4
             }
          ],
-         "grass_density_per_m2": 0.10000000000000001,
+         "grass_density_per_m2": 0.1,
          "grass_instancer_path": "GrassInstancer",
          "grass_jitter_range_m": [
             0.69999999999999996,
             1.2
          ],
-         "grass_max_instances": 12000,
+         "grass_max_instances": 3000,
          "grass_min_spacing_m": 0.5,
          "grass_models": [
             "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Fountain_Grass_Short.usd",
@@ -413,7 +414,7 @@
             0.69999999999999996,
             1.2
          ],
-         "pond_grass_max_instances": 5000,
+         "pond_grass_max_instances": 1000,
          "pond_grass_min_spacing_m": 0.40000000000000002,
          "pond_grass_prototype_root": "PondGrassPrototypes",
          "pond_grass_random_yaw": true,
@@ -453,131 +454,131 @@
             {
                "center": {
                   "alt": 25,
-                  "lat": 47.838507777937473,
-                  "lon": 11.617655657451319
+                  "lat": 47.836891,
+                  "lon": 11.615248
                },
                "corners": [
                   {
                      "alt": 25,
-                     "lat": 47.838283200143728,
-                     "lon": 11.617321091706188
+                     "lat": 47.836824,
+                     "lon": 11.615147
                   },
                   {
                      "alt": 25,
-                     "lat": 47.838283200143728,
-                     "lon": 11.61799022319645
+                     "lat": 47.836824,
+                     "lon": 11.615349
                   },
                   {
                      "alt": 25,
-                     "lat": 47.838732355731217,
-                     "lon": 11.61799022319645
+                     "lat": 47.836958,
+                     "lon": 11.615349
                   },
                   {
                      "alt": 25,
-                     "lat": 47.838732355731217,
-                     "lon": 11.617321091706188
+                     "lat": 47.836958,
+                     "lon": 11.615147
                   }
                ],
-               "visible": true
+               "visible": false
             },
             {
                "center": {
                   "alt": 25,
-                  "lat": 47.838507777937473,
-                  "lon": 11.61096434254868
+                  "lat": 47.836891,
+                  "lon": 11.614712
                },
                "corners": [
                   {
                      "alt": 25,
-                     "lat": 47.838283200143728,
-                     "lon": 11.610629776803549
+                     "lat": 47.836824,
+                     "lon": 11.614611
                   },
                   {
                      "alt": 25,
-                     "lat": 47.838283200143728,
-                     "lon": 11.611298908293811
+                     "lat": 47.836824,
+                     "lon": 11.614813
                   },
                   {
                      "alt": 25,
-                     "lat": 47.838732355731217,
-                     "lon": 11.611298908293811
+                     "lat": 47.836958,
+                     "lon": 11.614813
                   },
                   {
                      "alt": 25,
-                     "lat": 47.838732355731217,
-                     "lon": 11.610629776803549
+                     "lat": 47.836958,
+                     "lon": 11.614611
                   }
                ],
-               "visible": true
+               "visible": false
             },
             {
                "center": {
                   "alt": 25,
-                  "lat": 47.834016222062523,
-                  "lon": 11.617655657451319
+                  "lat": 47.836531,
+                  "lon": 11.615248
                },
                "corners": [
                   {
                      "alt": 25,
-                     "lat": 47.833791644268778,
-                     "lon": 11.617321091706188
+                     "lat": 47.836464,
+                     "lon": 11.615147
                   },
                   {
                      "alt": 25,
-                     "lat": 47.833791644268778,
-                     "lon": 11.61799022319645
+                     "lat": 47.836464,
+                     "lon": 11.615349
                   },
                   {
                      "alt": 25,
-                     "lat": 47.834240799856268,
-                     "lon": 11.61799022319645
+                     "lat": 47.836598,
+                     "lon": 11.615349
                   },
                   {
                      "alt": 25,
-                     "lat": 47.834240799856268,
-                     "lon": 11.617321091706188
+                     "lat": 47.836598,
+                     "lon": 11.615147
                   }
                ],
-               "visible": true
+               "visible": false
             },
             {
                "center": {
                   "alt": 25,
-                  "lat": 47.834016222062523,
-                  "lon": 11.61096434254868
+                  "lat": 47.836531,
+                  "lon": 11.614712
                },
                "corners": [
                   {
                      "alt": 25,
-                     "lat": 47.833791644268778,
-                     "lon": 11.610629776803549
+                     "lat": 47.836464,
+                     "lon": 11.614611
                   },
                   {
                      "alt": 25,
-                     "lat": 47.833791644268778,
-                     "lon": 11.611298908293811
+                     "lat": 47.836464,
+                     "lon": 11.614813
                   },
                   {
                      "alt": 25,
-                     "lat": 47.834240799856268,
-                     "lon": 11.611298908293811
+                     "lat": 47.836598,
+                     "lon": 11.614813
                   },
                   {
                      "alt": 25,
-                     "lat": 47.834240799856268,
-                     "lon": 11.610629776803549
+                     "lat": 47.836598,
+                     "lon": 11.614611
                   }
                ],
-               "visible": true
+               "visible": false
             }
          ],
-         "shrubs_density_per_m2": 0.02,
+         "shrubs_density_per_m2": 0.01,
          "shrubs_instancer_path": "ShrubInstancer",
          "shrubs_jitter_range_m": [
             0.80000000000000004,
             1.3
          ],
-         "shrubs_max_instances": 4000,
+         "shrubs_max_instances": 500,
          "shrubs_min_spacing_m": 1.5,
          "shrubs_model": [
             "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Meadowlark.usd",
@@ -586,7 +587,7 @@
          "shrubs_prototype_root": "ShrubPrototypes",
          "shrubs_random_yaw": true,
          "terrain_path": "/World/Terrain",
-         "tile_target_count": 100,
+         "tile_target_count": 20,
          "tree_models": [
             "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Plant_Tropical/Cuban_Royal_Palm.usd",
             "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Largetooth_Aspen.usd",
@@ -689,8 +690,8 @@
          }
       ],
       "terrain_config": {
-         "aoi_length_m": 1000,
-         "aoi_width_m": 1000,
+         "aoi_length_m": 100,
+         "aoi_width_m": 100,
          "bank_softness_m": 10,
          "carve_depth_m": 5,
          "dem_type": "COP30",

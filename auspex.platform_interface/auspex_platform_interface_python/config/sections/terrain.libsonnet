@@ -3,15 +3,16 @@ function(settings)
     // Canonical convention:
     // - lat/lon are the AOI centre in GPS
     // - terrain-local (0,0) is the south-west corner of the generated mesh
-    lat: 47.836262,
-    lon: 11.614310,
+    // Set in the demo block at the top of config.jsonnet (demo.lat / demo.lon).
+    lat: settings.aoi_lat,
+    lon: settings.aoi_lon,
     origin_alt: 0.0,
     yaw_deg: 0.0,
     use_utm: settings.terrain_use_utm,
     use_gps_positions: settings.use_gps_positions,
     pixel_size_m: 1.0,
-    aoi_length_m: 999,
-    aoi_width_m: 999,
+    aoi_length_m: settings.aoi_length_m,
+    aoi_width_m: settings.aoi_width_m,
     river_width_m: 10.0,
     carve_depth_m: 5.0,
     bank_softness_m: 10.0,
@@ -86,11 +87,17 @@ function(settings)
   local m2degLon(m, lat_deg) = m / (111320.0 * std.cos(deg2rad(lat_deg)));
 
   local alt = origin_alt + 25.0;
-  local spacing_x_m = 250.0;
-  local spacing_y_m = 250.0;
-  local size_w_m = 50.0;
-  local size_h_m = 50.0;
+  // Search areas scaled to fit within the AOI. Origin is the SW corner, so
+  // centre the grid on the AOI mid-point and scale spacing/size to the AOI.
+  local aoi_half_lat_m = terrain_config.aoi_length_m / 2.0;
+  local aoi_half_lon_m = terrain_config.aoi_width_m / 2.0;
+  local spacing_x_m = terrain_config.aoi_width_m * 0.2;
+  local spacing_y_m = terrain_config.aoi_length_m * 0.2;
+  local size_w_m = terrain_config.aoi_width_m * 0.15;
+  local size_h_m = terrain_config.aoi_length_m * 0.15;
 
+  local aoi_clat = origin_lat + m2degLat(aoi_half_lat_m);
+  local aoi_clon = origin_lon + m2degLon(aoi_half_lon_m, origin_lat);
   local dlat = m2degLat(spacing_y_m);
   local dlon = m2degLon(spacing_x_m, origin_lat);
   local hlat = m2degLat(size_h_m / 2.0);
@@ -107,6 +114,54 @@ function(settings)
     visible: settings.search_area_visible,
   };
 
+  // ── Agent placement, generated from the active preset's counts ──────────
+  // Positions are laid out in a grid centred on the AOI and scaled to its
+  // size, so ANY agent count works and everything tracks lat/lon. A point is
+  // expressed as metre offsets from the AOI centre, then converted to GPS.
+  local pt(off_lat_m, off_lon_m, agent_alt) = {
+    lat: aoi_clat + m2degLat(off_lat_m),
+    lon: aoi_clon + m2degLon(off_lon_m, origin_lat),
+    alt: agent_alt,
+  };
+  // Grid spacing scales with the AOI so agents stay well inside it.
+  local spacing_m = terrain_config.aoi_width_m * 0.04;
+  // k is 0-based. Lays out n points in a centred square grid; cluster_off_m
+  // shifts a whole agent-type group so drones/people/carters don't overlap.
+  local grid_off(k, n, cluster_off_lat_m, cluster_off_lon_m) =
+    local cols = std.max(1, std.ceil(std.sqrt(n)));
+    local row = std.floor(k / cols);
+    local col = k - row * cols;
+    {
+      lat_m: cluster_off_lat_m + (col - (cols - 1) / 2.0) * spacing_m,
+      lon_m: cluster_off_lon_m + (row - (cols - 1) / 2.0) * spacing_m,
+    };
+  // A small square patrol loop (4 waypoints) around a spawn point.
+  local loop_targets(off_lat_m, off_lon_m, agent_alt, leg_m) = [
+    pt(off_lat_m - leg_m, off_lon_m - leg_m, agent_alt),
+    pt(off_lat_m - leg_m, off_lon_m + leg_m, agent_alt),
+    pt(off_lat_m + leg_m, off_lon_m + leg_m, agent_alt),
+    pt(off_lat_m + leg_m, off_lon_m - leg_m, agent_alt),
+  ];
+
+  // Each agent type gets its own cluster offset (metres from AOI centre).
+  local drone_cluster = [0.0, 0.0];
+  local people_cluster = [spacing_m * 3.0, -spacing_m * 3.0];
+  local carter_cluster = [-spacing_m * 3.0, spacing_m * 3.0];
+  local leg_m = spacing_m * 0.5;
+
+  local drone_offsets = std.makeArray(
+    settings.num_drones,
+    function(k) grid_off(k, settings.num_drones, drone_cluster[0], drone_cluster[1])
+  );
+  local people_offsets = std.makeArray(
+    settings.num_people,
+    function(k) grid_off(k, settings.num_people, people_cluster[0], people_cluster[1])
+  );
+  local carter_offsets = std.makeArray(
+    settings.num_carters,
+    function(k) grid_off(k, settings.num_carters, carter_cluster[0], carter_cluster[1])
+  );
+
   {
     terrain_config: terrain_config,
     placement: {
@@ -122,22 +177,19 @@ function(settings)
         { lat: origin_lat + 0.00020, lon: origin_lon + 0.00020, radius_m: 3.0 },
       ],
       search_areas_gps: [
-        area(origin_lat + dlat, origin_lon + dlon),
-        area(origin_lat + dlat, origin_lon - dlon),
-        area(origin_lat - dlat, origin_lon + dlon),
-        area(origin_lat - dlat, origin_lon - dlon),
+        area(aoi_clat + dlat, aoi_clon + dlon),
+        area(aoi_clat + dlat, aoi_clon - dlon),
+        area(aoi_clat - dlat, aoi_clon + dlon),
+        area(aoi_clat - dlat, aoi_clon - dlon),
       ],
       search_areas: [],
       drone_gps: [
-        { lat: origin_lat + 0.00005, lon: origin_lon + 0.00005, alt: origin_alt + 1.0 },
-        { lat: origin_lat + 0.00010, lon: origin_lon + 0.00010, alt: origin_alt + 1.0 },
+        pt(o.lat_m, o.lon_m, origin_alt + 1.0)
+        for o in drone_offsets
       ],
       people_gps: [
-        { lat: origin_lat + 0.00012, lon: origin_lon + 0.00008, alt: origin_alt + 0.1 },
-        { lat: origin_lat + 0.00014, lon: origin_lon + 0.00009, alt: origin_alt + 0.1 },
-        { lat: origin_lat + 0.00016, lon: origin_lon + 0.00010, alt: origin_alt + 0.1 },
-        { lat: origin_lat + 0.00018, lon: origin_lon + 0.00011, alt: origin_alt + 0.1 },
-        { lat: origin_lat + 0.00020, lon: origin_lon + 0.00012, alt: origin_alt + 0.1 },
+        pt(o.lat_m, o.lon_m, origin_alt + 0.1)
+        for o in people_offsets
       ],
       missing_person_gps: { lat: origin_lat + dlat, lon: origin_lon + dlon, alt: origin_alt + 0.05 },
       missing_person_targets_gps: [
@@ -147,30 +199,16 @@ function(settings)
         { lat: origin_lat + dlat - 0.00010, lon: origin_lon + dlon + 0.00010, alt: origin_alt + 0.1 },
       ],
       carter_gps: [
-        { lat: origin_lat + 0.00007, lon: origin_lon + 0.00002, alt: origin_alt },
-        { lat: origin_lat + 0.00009, lon: origin_lon + 0.00003, alt: origin_alt },
+        pt(o.lat_m, o.lon_m, origin_alt)
+        for o in carter_offsets
       ],
       people_targets_gps: [
-        [
-          { lat: origin_lat + 0.00012, lon: origin_lon + 0.00008, alt: origin_alt + 0.1 },
-          { lat: origin_lat + 0.00013, lon: origin_lon + 0.00009, alt: origin_alt + 0.1 },
-          { lat: origin_lat + 0.00012, lon: origin_lon + 0.00010, alt: origin_alt + 0.1 },
-          { lat: origin_lat + 0.00011, lon: origin_lon + 0.00009, alt: origin_alt + 0.1 },
-        ],
-        [
-          { lat: origin_lat + 0.00014, lon: origin_lon + 0.00009, alt: origin_alt + 0.1 },
-          { lat: origin_lat + 0.00015, lon: origin_lon + 0.00010, alt: origin_alt + 0.1 },
-          { lat: origin_lat + 0.00014, lon: origin_lon + 0.00011, alt: origin_alt + 0.1 },
-          { lat: origin_lat + 0.00013, lon: origin_lon + 0.00010, alt: origin_alt + 0.1 },
-        ],
+        loop_targets(o.lat_m, o.lon_m, origin_alt + 0.1, leg_m)
+        for o in people_offsets
       ],
       carter_targets_gps: [
-        [
-          { lat: origin_lat + 0.00007, lon: origin_lon + 0.00002, alt: origin_alt },
-          { lat: origin_lat + 0.00008, lon: origin_lon + 0.00003, alt: origin_alt },
-          { lat: origin_lat + 0.00007, lon: origin_lon + 0.00004, alt: origin_alt },
-          { lat: origin_lat + 0.00006, lon: origin_lon + 0.00003, alt: origin_alt },
-        ],
+        loop_targets(o.lat_m, o.lon_m, origin_alt, leg_m)
+        for o in carter_offsets
       ],
     },
   }

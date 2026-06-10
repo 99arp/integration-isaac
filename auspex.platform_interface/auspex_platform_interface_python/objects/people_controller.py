@@ -57,6 +57,11 @@ class SimplePeopleController(PersonController):
 		self._node = rclpy.create_node(f"people_controller_{self._person.ros_topic_identifier}")
 		self.pose_publisher = self._node.create_publisher(PoseStamped, f"/{self._person.ros_topic_identifier}/pose", 10)
 		self.target_subscriber = self._node.create_subscription(Float32MultiArray, f"/{self._person.ros_topic_identifier}/set_target", self.target_callback, 10)
+		warn(
+			f"[SimplePeopleController] {self._person.ros_topic_identifier}: "
+			f"publishing /{self._person.ros_topic_identifier}/pose, "
+			f"subscribing /{self._person.ros_topic_identifier}/set_target"
+		)
 
 	def start(self) -> None:
 		return

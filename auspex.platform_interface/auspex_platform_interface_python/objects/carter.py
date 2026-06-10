@@ -122,7 +122,7 @@ class CarterRobot:
 		self._initialized = False
 		self._current_linear = 0.0
 		self._current_angular = 0.0
-		self.ros_topic_identifier = prefix.split("/")[-1]
+		self.ros_topic_identifier = prefix.split("/")[-1].lower()
 		# External waypoint controller (e.g., SimpleCarterController)
 		self._waypoint_controller = controller
 		if self._waypoint_controller:

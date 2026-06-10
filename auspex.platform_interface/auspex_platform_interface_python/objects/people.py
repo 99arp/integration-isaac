@@ -117,7 +117,7 @@ class Person:
         self.add_animation_graph_to_agent()
         
         # Identifier used for ROS topics
-        self.ros_topic_identifier = self._stage_prefix.split("/")[-1]
+        self.ros_topic_identifier = self._stage_prefix.split("/")[-1].lower()
 
         # Set the controller for the person if any and initialize it
         self._controller = controller

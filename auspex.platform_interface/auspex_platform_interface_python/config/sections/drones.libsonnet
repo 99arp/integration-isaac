@@ -143,7 +143,7 @@ function(settings, terrain)
       else [];
     {
       name: droneName,
-      ros_topic_identifier: droneName,
+      ros_topic_identifier: "drone_" + std.toString(i),
       publish_pose_ros: settings.drone_publish_pose_ros,
     }
     + drone_pose(i)
@@ -161,10 +161,13 @@ function(settings, terrain)
         zero_position_armed: [100.0, 100.0, 100.0, 100.0],
         update_rate: settings.physics_hz,
       },
+      // Drone camera resolution / rate is tuned in ONE place: the `settings`
+      // block in config.jsonnet (drone_camera_*). Applies to every drone
+      // camera (RGB + stereo-depth).
       camera_defaults: {
-        FPS: 10,
-        Width: 480,
-        Height: 320,
+        FPS: settings.drone_camera_fps,
+        Width: settings.drone_camera_width,
+        Height: settings.drone_camera_height,
       },
       [if i == 1 then "light"]: searchlight,
       sensors: {
