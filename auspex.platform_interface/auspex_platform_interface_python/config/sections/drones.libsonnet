@@ -47,7 +47,7 @@ function(settings, terrain)
       Y: 0.0,
       Z: 0.0,
       Roll: 0,
-      Pitch: 0,
+      Pitch: -90,
       Yaw: 0,
       fov: 90,
       resolution: [640, 480],
@@ -134,10 +134,16 @@ function(settings, terrain)
       else [];
     local stereo_cams =
       if i == 1 then [
-        stereo_depth_camera(
+        // stereo_depth_camera(
+        //   droneName,
+        //   topicPrefix + "/stereo_depth/rgb",
+        //   topicPrefix + "/stereo_depth/depth"
+        // ),
+        named_front_camera(
           droneName,
-          topicPrefix + "/stereo_depth/rgb",
-          topicPrefix + "/stereo_depth/depth"
+          settings.base_port + (i - 1) * 3 + 1,
+          topicPrefix + "/front_camera/image_raw",
+          settings.default_publish_mode
         ),
       ]
       else [];

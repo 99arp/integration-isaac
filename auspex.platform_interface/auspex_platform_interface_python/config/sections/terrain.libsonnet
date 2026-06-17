@@ -30,14 +30,14 @@ function(settings)
       {
         name: "GroundAggExposed",
         path: "/World/Looks/GroundAggExposed",
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Exposed",
+        mdl_url: "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/Base/Natural/Grass_Winter.mdl",
+        sub_id: "Grass_Winter",
       },
       {
         name: "GroundAggSlightMoss",
         path: "/World/Looks/GroundAggSlightMoss",
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Slightly_Mossy",
+        mdl_url: "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/Base/Natural/Sand.mdl",
+        sub_id: "Sand",
       },
       {
         name: "SoilRocky",
@@ -48,8 +48,8 @@ function(settings)
       {
         name: "GroundAggHeavyMoss",
         path: "/World/Looks/GroundAggHeavyMoss",
-        mdl_url: "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-        sub_id: "Ground_Aggregate_Heavy_Moss",
+        mdl_url: "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/Base/Natural/Dirt.mdl",
+        sub_id: "Dirt",
       },
     ],
     ground_blend: {

@@ -49,6 +49,7 @@ class Extension(omni.ext.IExt):
         self.ext_id = ext_id
         carb.log_info(f"Auspex Platform Interface on_startup: {ext_id}")
         self._config_loader = ConfigLoader()
+        self._apply_render_quality()
         self._spawner = Spawner(config=self._config_loader)
         self._ui_builder = UIBuilder(
             self._config_loader,
@@ -73,6 +74,57 @@ class Extension(omni.ext.IExt):
             carb.log_error(f"Failed to evaluate auto_play_on_startup: {e}")
 
         carb.log_info("Auspex Platform Interface extension initialized")
+
+    def _apply_render_quality(self):
+        """Apply RTX render-quality settings from the active demo preset.
+
+        "low"/"medium" disable expensive eye-candy (global illumination,
+        reflections, ambient occlusion, fancy AA) and force fast real-time
+        lighting — much cheaper on the GPU. "high" leaves engine defaults
+        untouched. Driven by demo.render_quality in config.jsonnet.
+        """
+        try:
+            quality = str(self._config_loader.get("render_quality", "high")).lower()
+        except Exception:
+            quality = "high"
+
+        if quality == "high":
+            carb.log_info("[Extension] render_quality=high; leaving RTX defaults")
+            return
+
+        # Common to low/medium: real-time path (never path-tracing) + DLSS.
+        # /rtx/post/aa/op: 3 = DLSS.  /rtx/post/dlss/execMode: 0=Perf,1=Balanced,2=Quality
+        settings = {
+            "/rtx/rendermode": "RaytracedLighting",
+            "/rtx/post/aa/op": 3,
+        }
+        if quality == "medium":
+            settings.update({
+                "/rtx/post/dlss/execMode": 1,            # balanced
+                "/rtx/indirectDiffuse/enabled": False,   # global illumination off
+                "/rtx/ambientOcclusion/enabled": True,
+                "/rtx/reflections/enabled": True,
+            })
+        else:  # "low" (and any unknown value falls through to cheapest)
+            quality = "low"
+            settings.update({
+                "/rtx/post/dlss/execMode": 0,            # performance
+                "/rtx/indirectDiffuse/enabled": False,   # global illumination off
+                "/rtx/ambientOcclusion/enabled": False,
+                "/rtx/reflections/enabled": False,
+                "/rtx/translucency/enabled": False,
+                "/rtx/directLighting/sampledLighting/enabled": True,
+            })
+
+        s = carb.settings.get_settings()
+        applied = []
+        for key, value in settings.items():
+            try:
+                s.set(key, value)
+                applied.append(key)
+            except Exception as e:
+                carb.log_warn(f"[Extension] Could not set {key}={value}: {e}")
+        carb.log_info(f"[Extension] render_quality={quality}; applied {len(applied)} RTX settings")
 
     async def _deferred_auto_play(self):
         """Wait for the USD stage to be fully ready, then start playback."""

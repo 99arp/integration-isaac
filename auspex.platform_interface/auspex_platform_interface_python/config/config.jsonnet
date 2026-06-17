@@ -6,56 +6,33 @@ local characterSection = import 'sections/characters.libsonnet';
 local forestSection = import 'sections/forest.libsonnet';
 
 // ══════════════════════════════════════════════════════════════════════════
-//  DEMO SETTINGS — edit these for a demo / limited-hardware run.
-//  This is the ONE place to change scale & performance. Everything here
-//  feeds into `settings` and the section files below; you should not need to
-//  touch terrain.libsonnet / drones.libsonnet / forest.libsonnet directly.
-//
-//  Pick which preset is active by changing `demo_config` below. Each preset
-//  (config1 / config2 / config3) is a different demo site: different GPS
-//  location, AOI size, agent counts, etc. Because every agent and search area
-//  is placed relative to the AOI origin (see terrain.libsonnet), changing a
-//  preset's lat/lon automatically moves drones, people, carters and search
-//  areas with it — nothing else to touch.
-// ══════════════════════════════════════════════════════════════════════════
+//  DEMO SETTINGS — 
 
-// >>> Choose the active preset here: "config1" | "config2" | "config3" <<<
-local demo_config = "config3";
+local demo_config = "config1";
 
-// Field reference (every preset must define all of these):
-//   lat / lon                AOI south-west corner (GPS). Agents & search
-//                            areas are placed relative to it, so changing this
-//                            relocates the whole scene. No perf impact.
-//   aoi_size_m               AOI square edge (metres). Scales terrain mesh +
-//                            agent/search-area placement.
-//   use_heightmap            false = flat fast ground; true = real DEM (slower,
-//                            needs network).
-//   camera_fps/width/height  Drone cameras — biggest GPU cost. LOWER = FASTER.
-//   physics_hz               Sim rate (30 reclaims CPU headroom if CPU-bound).
-//   num_drones/people/carters Agent counts.
-//   canopy_* / grass_* /     Forest / vegetation density (GPU). LOWER = faster.
-//     shrubs_*
+
 local configs = {
-  // ── config1: small, flat, light — limited-hardware demo. ────────────────
+  // 
   config1: {
     lat: 47.836262,
     lon: 11.614310,
-    aoi_size_m: 100,
+    aoi_size_m: 250,
     use_heightmap: false,
     camera_fps: 10,
     camera_width: 320,
     camera_height: 240,
     physics_hz: 60,
-    num_drones: 2,
-    num_people: 2,
-    num_carters: 2,
+    render_hz: 30,
+    render_quality: "high",
+    num_drones: 1,
+    num_people: 1,
+    num_carters: 1,
     canopy_density_per_m2: 0.05,
     canopy_max_instances: 500,
     grass_max_instances: 3000,
     shrubs_max_instances: 500,
   },
 
-  // ── config2: larger site, more people & carters, real terrain. ──────────
   config2: {
     lat: 48.137154,
     lon: 11.576124,
@@ -65,6 +42,8 @@ local configs = {
     camera_width: 320,
     camera_height: 240,
     physics_hz: 60,
+    render_hz: 30,
+    render_quality: "medium",
     num_drones: 2,
     num_people: 4,
     num_carters: 3,
@@ -74,10 +53,7 @@ local configs = {
     shrubs_max_instances: 800,
   },
 
-  // ── config3: large, dense, full-scale — strong hardware only. ───────────
-  //    Sited on the Po Valley plain (near Cremona, IT) — large but very flat,
-  //    so the real DEM stays on without robots tumbling down slopes. If any
-  //    residual slope still causes fall-off, set use_heightmap: false here.
+  
   config3: {
     lat: 45.137090,
     lon: 10.022370,
@@ -87,6 +63,8 @@ local configs = {
     camera_width: 320,
     camera_height: 240,
     physics_hz: 60,
+    render_hz: 30,
+    render_quality: "high",
     num_drones: 1,
     num_people: 5,
     num_carters: 4,
@@ -107,6 +85,8 @@ local settings = {
   base_port: 5555,
   base_log_port: 6000,
   physics_hz: demo.physics_hz,
+  render_hz: demo.render_hz,
+  render_quality: demo.render_quality,
   cache_root: "cache",
   px4_dir: "/home/qnc/Desktop/PX4-Autopilot",
   default_publish_mode: "ros",
@@ -146,6 +126,7 @@ local settings = {
   px4_autolaunch: true,
   px4_enable_lockstep: false,
   drone_publish_pose_ros: true,
+  animal_publish_pose_ros: true,
   drone_spawn_in_glade: true,
   people_spawn_in_glade: true,
   carter_spawn_in_glade: true,
@@ -197,6 +178,14 @@ local forestConfig = forestSection(settings, terrain);
   // Global physics rate (Hz). Used by spawner to configure both Pegasus
   // world (physics_dt = 1/physics_hz) and the PhysX scene timestep.
   physics_hz: settings.physics_hz,
+
+  // Render rate (Hz), decoupled from physics. Lower = less GPU work per second.
+  // Consumed by the world setup in spawner.py / ui_builder.py (rendering_dt).
+  render_hz: settings.render_hz,
+
+  // RTX visual quality: "low" | "medium" | "high". Applied as carb /rtx/*
+  // settings at extension startup (see extension.py _apply_render_quality).
+  render_quality: settings.render_quality,
 
   camera_defaults: droneConfig.camera_defaults,
 
@@ -255,6 +244,111 @@ local forestConfig = forestSection(settings, terrain);
     drones: droneConfig.drones,
     people: characterConfig.people,
     carters: characterConfig.carters,
+    // Static animal props. Each entry references a USD/USDZ file and a coordinate.
+    //  - Position: init_pos ([x, y, z] terrain-local metres) OR, when
+    //    settings.use_gps_positions is true, lat/lon/alt.
+    //  - usd_path: absolute local path, http(s)/omniverse URL, or asset-root-relative.
+    //  - Scale to real-world size: set target_height_m (shoulder/standing height)
+    //    or target_length_m. The model's bbox is measured and uniformly scaled to
+    //    match, so animals match people/Carter metres regardless of how the asset
+    //    was authored. Leave both unset to use the raw model size * scale.
+    //  - source_up_axis: "Y" for typical .usdz (ARKit/SketchFab), "Z" if authored Z-up.
+    //  - snap_to_terrain grounds the feet onto the terrain surface.
+    animals: [
+      {
+        stage_prefix: "Elephant_1",
+        usd_path: "/home/qnc/Desktop/3dModels/Elephant.usdz",
+        lat: demo.lat + 0.0001,
+        lon: demo.lon,
+        alt: 0.0,
+        init_yaw: 0.0,
+        target_height_m: 1.85,  // white rhino shoulder height
+        source_up_axis: "Y",
+        snap_to_terrain: true,
+        z_offset_m: 0.0,
+        spawn_in_glade: false,
+        publish_pose_ros: settings.animal_publish_pose_ros,  // -> /rhino_1/pose
+        pose_publish_hz: 10.0,
+      },
+      {
+        stage_prefix: "Zebra_1",
+        usd_path: "/home/qnc/Desktop/3dModels/Zebra.usdz",
+        lat: demo.lat - 0.0001,
+        lon: demo.lon,
+        alt: 0.0,
+        init_yaw: 1.5708,
+        target_height_m: 1.4,  // zebra shoulder height
+        source_up_axis: "Y",
+        snap_to_terrain: true,
+        z_offset_m: 0.0,
+        spawn_in_glade: false,
+        publish_pose_ros: settings.animal_publish_pose_ros,  // -> /zebra_1/pose
+        pose_publish_hz: 10.0,
+      },
+    ],
+    // Generic static props. Type-agnostic: reference ANY USD/USDZ file and a
+    // coordinate. Same options as `animals` above:
+    //  - Position: init_pos ([x, y, z] terrain-local metres) OR, when
+    //    settings.use_gps_positions is true, lat/lon/alt.
+    //  - usd_path: absolute local path, http(s)/omniverse URL, or asset-root-relative.
+    //  - Scale: set target_height_m or target_length_m to scale to a real-world
+    //    size, or leave both unset to use the raw model size * scale.
+    //  - source_up_axis: "Y" for typical .usdz (ARKit/SketchFab), "Z" if Z-up.
+    //  - snap_to_terrain grounds the prop's base onto the terrain surface.
+    // Props land under /World/Objects/<stage_prefix>.
+    objects: [
+      // Bear traps: jaw span around 40-50 cm.
+      {
+        stage_prefix: "bear_trap_1",
+        usd_path: "/home/qnc/Desktop/3dModels/bear_trap.usdz",
+        lat: demo.lat + 0.000020,
+        lon: demo.lon + 0.000015,
+        alt: 0.0,
+        init_yaw: 0.0,
+        target_length_m: 0.45,
+        scale: 0.90,
+        source_up_axis: "Y",
+        snap_to_terrain: true,
+        z_offset_m: 0.0,
+        spawn_in_glade: false,
+        publish_pose_ros: true,
+        pose_publish_hz: 10.0,
+      },
+      {
+        stage_prefix: "bear_trap_2",
+        usd_path: "/home/qnc/Desktop/3dModels/bear_trap.usdz",
+        lat: demo.lat - 0.000020,
+        lon: demo.lon + 0.000015,
+        alt: 0.0,
+        init_yaw: 0.8,
+        target_length_m: 0.45,
+        scale: 1.00,
+        source_up_axis: "Y",
+        snap_to_terrain: true,
+        z_offset_m: 0.0,
+        spawn_in_glade: false,
+        publish_pose_ros: true,
+        pose_publish_hz: 10.0,
+      },
+
+      // Axe: overall length around 70-90 cm.
+      {
+        stage_prefix: "axe_1",
+        usd_path: "/home/qnc/Desktop/3dModels/axe.usdz",
+        lat: demo.lat + 0.000030,
+        lon: demo.lon,
+        alt: 0.0,
+        init_yaw: 0.35,
+        target_length_m: 0.80,
+        scale: 0.90,
+        source_up_axis: "Y",
+        snap_to_terrain: true,
+        z_offset_m: 0.0,
+        spawn_in_glade: false,
+        publish_pose_ros: true,
+        pose_publish_hz: 10.0,
+      },
+    ],
     forest: forestConfig,
     terrain_config: terrain.terrain_config,
   },

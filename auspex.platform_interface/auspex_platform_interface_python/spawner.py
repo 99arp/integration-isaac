@@ -7,6 +7,8 @@ from isaacsim.core.api.world import World
 from .spawners.drone_spawner import DroneSpawner
 from .spawners.carter_spawner import CarterSpawner
 from .spawners.people_spawner import PeopleSpawner
+from .spawners.animal_spawner import AnimalSpawner
+from .spawners.generic_object_spawner import GenericObjectSpawner
 from .spawners.context import SpawnContext
 from .utils.log_viewer import LogViewer
 from .objects.vegetation import Forest
@@ -45,11 +47,15 @@ class Spawner:
         self._drone_configs = self.config.get("objects", {}).get("drones", [])
         self._people_configs = self.config.get("objects", {}).get("people", [])
         self._carter_configs = self.config.get("objects", {}).get("carters", [])
+        self._animal_configs = self.config.get("objects", {}).get("animals", [])
+        self._object_configs = self.config.get("objects", {}).get("objects", [])
         self._forest_config = self.config.get("objects", {}).get("forest", {})
         self._terrain_config = self.config.get("objects", {}).get("terrain_config", {})
         self._px4_dir = self.config.get("px4_dir", None)
         self._people_spawner = PeopleSpawner(self._people_configs, self._terrain_config)
         self._carter_spawner = CarterSpawner(self._carter_configs, self._terrain_config)
+        self._animal_spawner = AnimalSpawner(self._animal_configs, self._terrain_config)
+        self._object_spawner = GenericObjectSpawner(self._object_configs, self._terrain_config)
         self._drone_spawner = DroneSpawner(self._drone_configs, self._px4_dir, self._terrain_config)
         self._default_scene_manager = DefaultSceneManager(config_loader=self.config)
         scene_cache_cfg = self.config.get("scene_cache", {}) or {}
@@ -100,6 +106,8 @@ class Spawner:
         self._drone_spawner.clear(ctx)
         self._people_spawner.clear(ctx)
         self._carter_spawner.clear(ctx)
+        self._animal_spawner.clear(ctx)
+        self._object_spawner.clear(ctx)
 
         self.pegasus_interface.world.clear_all_callbacks()
         self._default_scene_manager.cleanup()
@@ -134,6 +142,12 @@ class Spawner:
     async def spawn_carters(self, ctx: SpawnContext):
         await self._carter_spawner.spawn(ctx)
 
+    async def spawn_animals(self, ctx: SpawnContext):
+        await self._animal_spawner.spawn(ctx)
+
+    async def spawn_objects(self, ctx: SpawnContext):
+        await self._object_spawner.spawn(ctx)
+
     async def spawn_forest(self, forest_config):
         warn("Spawning forest")
         geo_converter = self._build_geo_converter()
@@ -166,12 +180,15 @@ class Spawner:
         # Override the default Pegasus physics_dt (1/250) with our configured rate.
         physics_hz = float(self.config.get("physics_hz", 60))
         physics_dt = 1.0 / physics_hz
-        rendering_dt = 1.0 / 60.0  # rendering stays at 60 FPS (display rate)
+        # Render rate is decoupled from physics. Lowering it (e.g. 30 Hz) roughly
+        # halves GPU work without affecting flight dynamics. See demo.render_hz.
+        render_hz = float(self.config.get("render_hz", 60))
+        rendering_dt = 1.0 / render_hz
         self.pegasus_interface.set_world_settings(
             physics_dt=physics_dt,
             rendering_dt=rendering_dt,
         )
-        info(f"[Spawner] Pegasus world settings: physics_dt={physics_dt:.6f} ({physics_hz} Hz)")
+        info(f"[Spawner] Pegasus world settings: physics_dt={physics_dt:.6f} ({physics_hz} Hz), rendering_dt={rendering_dt:.6f} ({render_hz} Hz)")
 
         self.pegasus_interface.initialize_world()
         if not hasattr(self.pegasus_interface.world, "_scene"):
@@ -240,6 +257,8 @@ class Spawner:
         )
         await self.spawn_people(ctx)
         await self.spawn_carters(ctx)
+        await self.spawn_animals(ctx)
+        await self.spawn_objects(ctx)
         self._setup_tree_avoidance(ctx)
 
     def _setup_tree_avoidance(self, ctx) -> None:
@@ -318,7 +337,7 @@ class Spawner:
         clear_tree_field()
         clear_agent_registry()
         ctx = self._ctx or self._build_ctx()
-        for spawner in (self._people_spawner, self._carter_spawner, self._drone_spawner):
+        for spawner in (self._people_spawner, self._carter_spawner, self._animal_spawner, self._object_spawner, self._drone_spawner):
             try:
                 spawner.clear_stale_prims()
             except Exception:
