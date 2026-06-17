@@ -1,4 +1,4 @@
-"""Nova Carter robot wrapper using Isaac Sim WheeledRobot + DifferentialController."""
+"""ROS2-enabled Nova Carter wrapper using WheeledRobot + DifferentialController."""
 
 from __future__ import annotations
 
@@ -21,11 +21,11 @@ from isaacsim.core.utils.prims import define_prim
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
 
 
-DEFAULT_CARTER_USD = "/Isaac/Robots/NVIDIA/NovaCarter/nova_carter.usd"
-DEFAULT_CARTER_URL_ROOT = "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Robots/NVIDIA/NovaCarter"
-DEFAULT_CARTER_CANDIDATES = [
-"nova_carter.usd",
-]
+DEFAULT_CARTER_USD = "/Isaac/Samples/ROS2/Robots/Nova_Carter_ROS.usd"
+DEFAULT_CARTER_FALLBACK_URL = (
+	"https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1"
+	f"{DEFAULT_CARTER_USD}"
+)
 
 # Nova Carter wheel parameters (meters)
 NOVA_CARTER_WHEEL_RADIUS = 0.125
@@ -55,7 +55,7 @@ class CarterRobot:
 		self._world = PegasusInterface().world
 
 		prefix = stage_prefix or "Carter"
-		# The articulation root inside the USD is "nova_carter"
+		# Keep the existing stage path stable while composing the ROS2-enabled asset.
 		self._prim_path = f"/World/Carter/{prefix}/nova_carter"
 
 		resolved_usd = self._select_usd_path(usd_path)
@@ -130,16 +130,17 @@ class CarterRobot:
 
 		self._world.add_physics_callback(self._prim_path + "/update", self._physics_step)
 
-	def _resolve_usd_path(self, usd_path: str) -> str:
+	def _resolve_usd_path(self, usd_path: Optional[str]) -> str:
 		if usd_path and (
 			usd_path.startswith("omniverse://")
 			or usd_path.startswith("http://")
 			or usd_path.startswith("https://")
+			or (usd_path.startswith("/") and not usd_path.startswith("/Isaac/"))
 		):
 			return usd_path
 		assets_root = get_assets_root_path()
 		if not assets_root:
-			return usd_path or DEFAULT_CARTER_USD
+			return usd_path or DEFAULT_CARTER_FALLBACK_URL
 		root = assets_root.rstrip("/")
 		rel = (usd_path or DEFAULT_CARTER_USD).lstrip("/")
 		return f"{root}/{rel}"
@@ -152,12 +153,7 @@ class CarterRobot:
 		if usd_path:
 			return self._resolve_usd_path(usd_path)
 
-		# Prefer cloud URLs first
-		for name in DEFAULT_CARTER_CANDIDATES:
-			candidate = f"{DEFAULT_CARTER_URL_ROOT}/{name}"
-			return candidate  # Always use first cloud candidate
-
-		return self._resolve_usd_path(DEFAULT_CARTER_USD)
+		return self._resolve_usd_path(None)
 
 	def get_position(self) -> np.ndarray:
 		"""Get current world position [x, y, z]."""

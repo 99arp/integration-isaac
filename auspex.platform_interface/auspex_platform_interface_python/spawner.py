@@ -27,19 +27,23 @@ from .utils.physics import setup_physics
 from .utils.position_helper import ensure_terrain_collider
 from .utils.scene_cache import SceneCache, compute_scene_cache_key, resolve_cache_dir
 from .utils.startup_view import focus_startup_view_on_target
+from .runtime_spawner import RuntimeSpawner
+from .world_manager import WorldManagerRosNode
 
 import rclpy
 import omni.kit.app
 import omni.usd
 
 
-class Spawner:
-
+class NormalSpawner:
     def __init__(self, config):
-        warn("Spawner initialized")
+        warn("NormalSpawner initialized")
         self.config = config
+        self.warn = warn
+        self.info = info
         self.pegasus_interface = PegasusInterface() # First init in spawn_drones
         self._pegasus_ready = False
+        self._scene_ready = False
         self._play_task = None
         self._spawn_task = None
         self._spawn_started = False
@@ -77,19 +81,26 @@ class Spawner:
             rclpy.init()
         except Exception:
             warn("RCLPY already initialized")
+        self._runtime_spawner = RuntimeSpawner(self)
+        self._world_manager = WorldManagerRosNode(
+            self._runtime_spawner,
+            self.config.get("world_manager", {}) or {},
+            warn,
+            info,
+        )
+        self._world_manager.start()
         # Log viewer subprocess management
         self._log_viewer = LogViewer(self._drone_configs, warn, info)
 
     def on_play(self):
-        if self._spawn_started and not (self._spawn_task and self._spawn_task.done()):
+        if self._play_task is not None and not self._play_task.done():
             return
-        if self._spawn_complete:
+        if self._scene_ready:
             return
         
 
         # Isaac Sim uses an asyncio loop; initialize Pegasus asynchronously.
-        if self._play_task is None or self._play_task.done():
-            self._play_task = asyncio.ensure_future(self._on_play_async())
+        self._play_task = asyncio.ensure_future(self._on_play_async())
     def on_stop(self):
         warn("Stop event received")
 
@@ -97,6 +108,10 @@ class Spawner:
         warn("Pause event received")
     
     def shutdown(self):
+        if self._world_manager is not None:
+            self._world_manager.shutdown()
+            self._world_manager = None
+
         # Stop the log viewer first
         #self._log_viewer.stop()
 
@@ -121,6 +136,29 @@ class Spawner:
         self._force_rebuild = True
         info(f"[Spawner] Scene cache cleared ({removed} file(s)). Rebuild forced on next play.")
         return removed
+
+    async def ensure_scene_ready(self) -> None:
+        if self._scene_ready:
+            return
+
+        if self._play_task is not None and not self._play_task.done():
+            await self._play_task
+            if self._scene_ready:
+                return
+
+        self._play_task = asyncio.current_task()
+        await self._on_play_async()
+        if not self._scene_ready:
+            raise RuntimeError("scene did not become ready for runtime spawning")
+
+    def runtime_spawn_context(self) -> SpawnContext:
+        ctx = self._ctx or self._build_ctx()
+        self._ctx = ctx
+        return ctx
+
+    def _spawn_on_play_enabled(self) -> bool:
+        spawn_cfg = self.config.get("spawn_objects", {}) or {}
+        return bool(spawn_cfg.get("on_play", True))
 
 
     async def spawn_drones(self, ctx: SpawnContext):
@@ -163,6 +201,7 @@ class Spawner:
             self._set_global_gps_origin()
             self._clear_spawned_agents()
             await self._spawn_scene_objects(used_cache)
+            self._scene_ready = True
 
         except Exception as e:
             warn(f"Spawner PLAY failed: {e}")
@@ -247,18 +286,21 @@ class Spawner:
         # reservations are shared across drones, people, and carters.
         ctx = self._build_ctx()
         self._ctx = ctx
-        await self.spawn_drones(ctx)
-        await omni.kit.app.get_app().next_update_async()
-        focus_startup_view_on_target(
-            spawned_drones=self.spawned_drones,
-            startup_view_cfg=self._startup_view_cfg,
-            warn_fn=warn,
-            info_fn=info,
-        )
-        await self.spawn_people(ctx)
-        await self.spawn_carters(ctx)
-        await self.spawn_animals(ctx)
-        await self.spawn_objects(ctx)
+        if self._spawn_on_play_enabled():
+            await self.spawn_drones(ctx)
+            await omni.kit.app.get_app().next_update_async()
+            focus_startup_view_on_target(
+                spawned_drones=self.spawned_drones,
+                startup_view_cfg=self._startup_view_cfg,
+                warn_fn=warn,
+                info_fn=info,
+            )
+            await self.spawn_people(ctx)
+            await self.spawn_carters(ctx)
+            await self.spawn_animals(ctx)
+            await self.spawn_objects(ctx)
+        else:
+            info("[Spawner] spawn_objects.on_play=false; skipping initial drones/people/carters/animals/objects")
         self._setup_tree_avoidance(ctx)
 
     def _setup_tree_avoidance(self, ctx) -> None:
@@ -449,4 +491,7 @@ class Spawner:
         except Exception as e:
             warn(f"[Spawner] Failed to build TerrainGeoConverter: {e}")
         return geo_converter
-        
+
+
+# Backwards-compatible public name used by extension.py.
+Spawner = NormalSpawner

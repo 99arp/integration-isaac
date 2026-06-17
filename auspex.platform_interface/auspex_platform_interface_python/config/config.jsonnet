@@ -110,7 +110,10 @@ local settings = {
   drone_camera_height: demo.camera_height,
 
   // Common boolean toggles. Keep the user-facing on/off switches here.
-  spawn_on_play: true,
+  // Runtime-spawn mode: build the world shell on play, but do not spawn any
+  // configured agents/props until the world-manager ROS service receives a
+  // request.
+  spawn_on_play: false,
   enable_follow_cameras: false,
   use_gps_positions: true,
   gps_clamp_to_aoi: true,
@@ -166,6 +169,12 @@ local forestConfig = forestSection(settings, terrain);
 
 {
   spawn_objects: { on_play: settings.spawn_on_play },
+  world_manager: {
+    enabled: true,
+    node_name: "world_manager",
+    spawn_service: "/world_manager/spawn",
+    spawn_topic: "/world_manager/spawn_string",
+  },
 
   // Active viewport behavior after agents are spawned.
   startup_view: {

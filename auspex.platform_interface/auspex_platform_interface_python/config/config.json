@@ -782,6 +782,12 @@
       "target_prim_path": null
    },
    "spawn_objects": {
-      "on_play": true
+      "on_play": false
+   },
+   "world_manager": {
+      "enabled": true,
+      "node_name": "world_manager",
+      "spawn_service": "/world_manager/spawn",
+      "spawn_topic": "/world_manager/spawn_string"
    }
 }
