@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 from typing import Callable
 
 import omni.kit.app
@@ -13,10 +14,18 @@ except Exception:  # pragma: no cover - depends on Isaac/ROS runtime
 
 try:
     from simulation_interfaces.msg import Result as SimulationResult
-    from simulation_interfaces.srv import SpawnEntity
 except Exception:  # pragma: no cover - optional Isaac ROS interface package
     SimulationResult = None
+
+try:
+    from simulation_interfaces.srv import SpawnEntity
+except Exception:  # pragma: no cover - optional Isaac ROS interface package
     SpawnEntity = None
+
+try:
+    from simulation_interfaces.srv import DeleteEntity
+except Exception:  # pragma: no cover - optional Isaac ROS interface package
+    DeleteEntity = None
 
 try:
     from std_msgs.msg import String as RosString
@@ -44,7 +53,9 @@ class WorldManagerRosNode:
         self._warn = warn
         self._info = info
         self._node = None
-        self._spawn_service = None
+        self._add_service = None
+        self._legacy_spawn_service = None
+        self._remove_service = None
         self._spawn_string_sub = None
         self._update_sub = None
         self._tasks: set[asyncio.Task] = set()
@@ -59,23 +70,47 @@ class WorldManagerRosNode:
             self._warn("[WorldManager] rclpy is unavailable; runtime spawn ROS entrypoints disabled")
             return
 
-        service_name = str(self._config.get("spawn_service", "/world_manager/spawn"))
+        add_service_name = str(self._config.get("add_service", "/world_manager/add"))
+        legacy_spawn_service_name = str(self._config.get("spawn_service", "/world_manager/spawn"))
+        remove_service_name = str(self._config.get("remove_service", "/world_manager/remove"))
         topic_name = str(self._config.get("spawn_topic", "/world_manager/spawn_string"))
         node_name = str(self._config.get("node_name", "world_manager"))
         try:
             self._node = rclpy.create_node(node_name)
             started = []
             if SpawnEntity is not None:
-                self._spawn_service = self._node.create_service(
+                self._add_service = self._node.create_service(
                     SpawnEntity,
-                    service_name,
+                    add_service_name,
                     self._handle_spawn_entity,
                 )
-                started.append(f"{service_name} (simulation_interfaces/srv/SpawnEntity)")
+                started.append(f"{add_service_name} (simulation_interfaces/srv/SpawnEntity add)")
+                if legacy_spawn_service_name and legacy_spawn_service_name != add_service_name:
+                    self._legacy_spawn_service = self._node.create_service(
+                        SpawnEntity,
+                        legacy_spawn_service_name,
+                        self._handle_spawn_entity,
+                    )
+                    started.append(
+                        f"{legacy_spawn_service_name} (simulation_interfaces/srv/SpawnEntity add alias)"
+                    )
             else:
                 self._warn(
                     "[WorldManager] simulation_interfaces/srv/SpawnEntity is unavailable; "
-                    "spawn service disabled"
+                    "add service disabled"
+                )
+
+            if DeleteEntity is not None:
+                self._remove_service = self._node.create_service(
+                    DeleteEntity,
+                    remove_service_name,
+                    self._handle_delete_entity,
+                )
+                started.append(f"{remove_service_name} (simulation_interfaces/srv/DeleteEntity remove)")
+            else:
+                self._warn(
+                    "[WorldManager] simulation_interfaces/srv/DeleteEntity is unavailable; "
+                    "remove service disabled"
                 )
 
             if RosString is not None:
@@ -99,9 +134,9 @@ class WorldManagerRosNode:
                 self._on_update,
                 name="AuspexWorldManagerRosNode",
             )
-            self._info(f"[WorldManager] ROS spawn ready: {', '.join(started)}")
+            self._info(f"[WorldManager] ROS world-manager ready: {', '.join(started)}")
         except Exception as exc:
-            self._warn(f"[WorldManager] Failed to start ROS spawn entrypoints: {exc}")
+            self._warn(f"[WorldManager] Failed to start ROS world-manager entrypoints: {exc}")
             self.shutdown()
 
     def shutdown(self) -> None:
@@ -125,7 +160,9 @@ class WorldManagerRosNode:
             except Exception:
                 pass
             self._node = None
-            self._spawn_service = None
+            self._add_service = None
+            self._legacy_spawn_service = None
+            self._remove_service = None
             self._spawn_string_sub = None
 
     def _on_update(self, _event) -> None:
@@ -181,6 +218,27 @@ class WorldManagerRosNode:
         except Exception as exc:
             self._warn(f"[WorldManager] Failed to schedule spawn string: {exc}")
 
+    def _handle_delete_entity(self, request, response):
+        entity = str(getattr(request, "entity", "") or "").strip()
+        if not entity:
+            self._warn("[WorldManager] Rejected empty delete request")
+            return self._set_delete_entity_response(
+                response, False, "delete request must include entity"
+            )
+        if not self._runtime_spawner.has_runtime_entity(entity):
+            self._warn(f"[WorldManager] Rejected delete request; no entity matches {entity!r}")
+            return self._set_delete_entity_response(
+                response, False, f"no runtime entity matches {entity!r}"
+            )
+
+        try:
+            self._schedule_remove(entity)
+        except Exception as exc:
+            self._warn(f"[WorldManager] Failed to schedule delete request: {exc}")
+            return self._set_delete_entity_response(response, False, str(exc))
+
+        return self._set_delete_entity_response(response, True)
+
     def _spawn_entity_payload(self, request):
         raw_resource = str(getattr(request, "resource_string", "") or "").strip()
         if raw_resource:
@@ -193,6 +251,11 @@ class WorldManagerRosNode:
 
         request_type = str(getattr(request, "uri", "") or "").strip()
         request_name = str(getattr(request, "name", "") or "").strip()
+        entity_namespace = str(getattr(request, "entity_namespace", "") or "").strip()
+        allow_renaming = bool(getattr(request, "allow_renaming", False))
+        pose_position, pose_yaw = self._initial_pose_fields(
+            getattr(request, "initial_pose", None)
+        )
 
         def with_spawn_entity_defaults(item):
             if not isinstance(item, dict):
@@ -202,11 +265,54 @@ class WorldManagerRosNode:
                 merged["type"] = request_type
             if request_name and "name" not in merged and "stage_prefix" not in merged:
                 merged["name"] = request_name
+            if entity_namespace:
+                merged.setdefault("entity_namespace", entity_namespace)
+                if "ros_namespace" not in merged and "ros_topic_identifier" not in merged:
+                    merged["ros_namespace"] = entity_namespace
+            if allow_renaming:
+                merged["allow_renaming"] = True
+            if pose_position is not None:
+                merged.setdefault("init_pos", pose_position)
+                merged.setdefault("position", pose_position)
+            if pose_yaw is not None:
+                merged.setdefault("init_yaw", pose_yaw)
             return merged
 
         if isinstance(payload, list):
             return [with_spawn_entity_defaults(item) for item in payload]
         return with_spawn_entity_defaults(payload)
+
+    def _initial_pose_fields(self, pose_stamped):
+        if pose_stamped is None:
+            return None, None
+        pose = getattr(pose_stamped, "pose", None)
+        if pose is None:
+            return None, None
+
+        position = getattr(pose, "position", None)
+        orientation = getattr(pose, "orientation", None)
+        xyz = None
+        if position is not None:
+            xyz = [
+                float(getattr(position, "x", 0.0)),
+                float(getattr(position, "y", 0.0)),
+                float(getattr(position, "z", 0.0)),
+            ]
+
+        yaw = None
+        if orientation is not None:
+            qx = float(getattr(orientation, "x", 0.0))
+            qy = float(getattr(orientation, "y", 0.0))
+            qz = float(getattr(orientation, "z", 0.0))
+            qw = float(getattr(orientation, "w", 1.0))
+            norm = math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
+            if norm > 1e-9:
+                qx, qy, qz, qw = qx / norm, qy / norm, qz / norm, qw / norm
+                yaw = math.atan2(
+                    2.0 * (qw * qz + qx * qy),
+                    1.0 - 2.0 * (qy * qy + qz * qz),
+                )
+        return xyz, yaw
 
     def _set_spawn_entity_response(
         self,
@@ -224,14 +330,36 @@ class WorldManagerRosNode:
         response.result.error_message = "" if success else error_message
         return response
 
+    def _set_delete_entity_response(
+        self,
+        response,
+        success: bool,
+        error_message: str = "",
+    ):
+        response.result.result = (
+            SimulationResult.RESULT_OK
+            if success
+            else SimulationResult.RESULT_OPERATION_FAILED
+        )
+        response.result.error_message = "" if success else error_message
+        return response
+
     def _schedule_spawn(self, spawn_requests: list[tuple[str, dict]]) -> None:
         task = asyncio.ensure_future(self._spawn_many(spawn_requests))
+        self._tasks.add(task)
+        task.add_done_callback(self._on_task_done)
+
+    def _schedule_remove(self, entity: str) -> None:
+        task = asyncio.ensure_future(self._remove_one(entity))
         self._tasks.add(task)
         task.add_done_callback(self._on_task_done)
 
     async def _spawn_many(self, spawn_requests: list[tuple[str, dict]]) -> None:
         for spawn_type, spawn_config in spawn_requests:
             await self._runtime_spawner.spawn_runtime_config(spawn_type, spawn_config)
+
+    async def _remove_one(self, entity: str) -> None:
+        await self._runtime_spawner.remove_runtime_entity(entity)
 
     def _on_task_done(self, task: asyncio.Task) -> None:
         self._tasks.discard(task)
@@ -240,4 +368,4 @@ class WorldManagerRosNode:
         try:
             task.result()
         except Exception as exc:
-            self._warn(f"[WorldManager] Runtime spawn failed: {exc}")
+            self._warn(f"[WorldManager] Runtime task failed: {exc}")

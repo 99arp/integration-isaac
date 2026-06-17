@@ -2,6 +2,7 @@ function(settings, terrain)
   local placement = terrain.placement;
 
   local camera_defaults = {
+    DepthLayers: settings.drone_depth_layers,
     capture_settings: [
       {
         image_type: 0,
@@ -73,6 +74,7 @@ function(settings, terrain)
       publish_rate: 30,
       publisher: "ros",
       baseline_mm: 55.0,
+      depth_layers: settings.drone_depth_layers,
       ros2_topic_rgb: ros2_topic_rgb,
       ros2_topic_depth: ros2_topic_depth,
       name: droneName + "_stereoDepth",
@@ -174,6 +176,7 @@ function(settings, terrain)
         FPS: settings.drone_camera_fps,
         Width: settings.drone_camera_width,
         Height: settings.drone_camera_height,
+        DepthLayers: settings.drone_depth_layers,
       },
       [if i == 1 then "light"]: searchlight,
       sensors: {

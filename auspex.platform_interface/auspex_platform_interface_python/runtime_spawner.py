@@ -2,8 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
+
+import omni.usd
+from pxr import Sdf
 
 
 class RuntimeSpawner:
@@ -69,8 +74,9 @@ class RuntimeSpawner:
         canonical_type = self._canonical_or_public_spawn_type(spawn_type)
         async with self._runtime_spawn_lock:
             await self._scene_spawner.ensure_scene_ready()
-            ctx = self._scene_spawner.runtime_spawn_context()
+            ctx = replace(self._scene_spawner.runtime_spawn_context(), runtime=True)
             spawner, config_attr = self._runtime_spawner_entry(canonical_type)
+            self._ensure_unique_runtime_name(canonical_type, spawn_config)
             original_configs = getattr(spawner, config_attr)
             label = spawn_config.get("name") or spawn_config.get("stage_prefix") or "unnamed"
             self._scene_spawner.info(f"[RuntimeSpawner] Spawn: {canonical_type} {label}")
@@ -81,6 +87,51 @@ class RuntimeSpawner:
                     self._scene_spawner.spawned_drones = self._scene_spawner._drone_spawner.spawned
             finally:
                 setattr(spawner, config_attr, original_configs)
+
+    async def remove_runtime_entity(self, entity: str) -> None:
+        label = str(entity or "").strip()
+        if not label:
+            raise ValueError("delete request must include a non-empty entity")
+
+        async with self._runtime_spawn_lock:
+            await self._scene_spawner.ensure_scene_ready()
+            ctx = replace(self._scene_spawner.runtime_spawn_context(), runtime=True)
+            for canonical_type in ("drones", "people", "carters", "animals", "objects"):
+                spawner, _ = self._runtime_spawner_entry(canonical_type)
+                for spawned in list(getattr(spawner, "spawned", []) or []):
+                    if not self._matches_spawned_entity(spawned, label):
+                        continue
+                    await self._remove_spawned_object(ctx, canonical_type, spawner, spawned)
+                    self._save_current_spawned_paths(spawner)
+                    if canonical_type == "drones":
+                        self._scene_spawner.spawned_drones = self._scene_spawner._drone_spawner.spawned
+                    self._scene_spawner.info(f"[RuntimeSpawner] Removed: {label}")
+                    return
+
+            if label.startswith("/") and self._remove_stage_prim(ctx, label):
+                self._scene_spawner.info(f"[RuntimeSpawner] Removed stage prim: {label}")
+                return
+
+        raise ValueError(f"no runtime entity matches {label!r}")
+
+    def has_runtime_entity(self, entity: str) -> bool:
+        label = str(entity or "").strip()
+        if not label:
+            return False
+        for canonical_type in ("drones", "people", "carters", "animals", "objects"):
+            spawner, _ = self._runtime_spawner_entry(canonical_type)
+            for spawned in getattr(spawner, "spawned", []) or []:
+                if self._matches_spawned_entity(spawned, label):
+                    return True
+        if label.startswith("/"):
+            stage = omni.usd.get_context().get_stage()
+            if stage is not None:
+                try:
+                    prim = stage.GetPrimAtPath(label)
+                    return bool(prim and prim.IsValid())
+                except Exception:
+                    return False
+        return False
 
     def _prepare_runtime_spawn_item(self, item) -> tuple[str, dict]:
         if not isinstance(item, dict):
@@ -106,9 +157,19 @@ class RuntimeSpawner:
                 if key not in self._REQUEST_RESERVED_KEYS
             }
 
+        ros_namespace_explicit = any(
+            key in spawn_config
+            for key in ("ros_topic_identifier", "ros_namespace", "entity_namespace")
+        )
+        cmd_vel_topic_explicit = "cmd_vel_topic" in spawn_config
         public_type = self._public_spawn_type(canonical_type)
         self._resolve_usd_model(public_type, spawn_config)
-        self._apply_runtime_defaults(canonical_type, spawn_config)
+        self._apply_runtime_defaults(
+            canonical_type,
+            spawn_config,
+            ros_namespace_explicit=ros_namespace_explicit,
+            cmd_vel_topic_explicit=cmd_vel_topic_explicit,
+        )
         self._validate_runtime_config(canonical_type, spawn_config)
         return canonical_type, spawn_config
 
@@ -183,19 +244,297 @@ class RuntimeSpawner:
             return deepcopy(configs[0][key])
         return deepcopy(default)
 
-    def _apply_runtime_defaults(self, canonical_type: str, cfg: dict) -> None:
+    def _apply_ros_namespace_default(
+        self,
+        cfg: dict,
+        default_namespace,
+        explicit_namespace: bool,
+    ) -> str:
+        if explicit_namespace:
+            namespace_source = (
+                cfg.get("ros_topic_identifier")
+                or cfg.get("ros_namespace")
+                or cfg.get("entity_namespace")
+            )
+        else:
+            namespace_source = default_namespace
+        namespace = self._normalize_ros_namespace(namespace_source)
+        if not namespace:
+            namespace = self._normalize_ros_namespace(default_namespace) or "entity"
+        cfg["ros_topic_identifier"] = namespace
+        cfg["ros_namespace"] = namespace
+        return namespace
+
+    def _ensure_unique_runtime_name(self, canonical_type: str, cfg: dict) -> None:
+        key, label = self._stage_identity(canonical_type, cfg)
+        if not key or not label:
+            return
+
+        if not self._any_stage_path_exists(self._expected_stage_paths(canonical_type, label)):
+            return
+
+        if not self._truthy(cfg.get("allow_renaming", False)):
+            path_hint = ", ".join(self._expected_stage_paths(canonical_type, label))
+            raise ValueError(
+                f"{self._public_spawn_type(canonical_type)} stage name {label!r} already exists "
+                f"({path_hint}); use a different name/stage_prefix or set allow_renaming=true"
+            )
+
+        old_namespace = self._normalize_ros_namespace(
+            cfg.get("ros_topic_identifier") or cfg.get("ros_namespace") or label
+        )
+        default_old_namespace = self._normalize_ros_namespace(label)
+        base = str(label).strip() or self._public_spawn_type(canonical_type)
+        for idx in range(2, 10000):
+            candidate = f"{base}_{idx}"
+            if self._any_stage_path_exists(self._expected_stage_paths(canonical_type, candidate)):
+                continue
+            cfg[key] = candidate
+            if old_namespace == default_old_namespace:
+                namespace = self._normalize_ros_namespace(candidate)
+                cfg["ros_topic_identifier"] = namespace
+                cfg["ros_namespace"] = namespace
+                if (
+                    canonical_type == "carters"
+                    and str(cfg.get("cmd_vel_topic", "")) == f"/{default_old_namespace}/cmd_vel"
+                ):
+                    cfg["cmd_vel_topic"] = f"/{namespace}/cmd_vel"
+            self._scene_spawner.info(
+                f"[RuntimeSpawner] Renamed duplicate {self._public_spawn_type(canonical_type)} "
+                f"{label!r} -> {candidate!r}"
+            )
+            return
+
+        raise ValueError(f"could not find a free stage name for {label!r}")
+
+    def _stage_identity(self, canonical_type: str, cfg: dict) -> tuple[str | None, str | None]:
+        if canonical_type == "drones":
+            return "name", str(cfg.get("name") or "").strip()
+        if canonical_type in {"people", "carters", "animals", "objects"}:
+            return "stage_prefix", str(cfg.get("stage_prefix") or "").strip()
+        return None, None
+
+    def _expected_stage_paths(self, canonical_type: str, label: str) -> list[str]:
+        if canonical_type == "drones":
+            return [f"/World/Drones/{label}"]
+        if canonical_type == "people":
+            return [f"/World/Characters/{label}"]
+        if canonical_type == "carters":
+            return [f"/World/Carter/{label}", f"/World/Carter/{label}/nova_carter"]
+        if canonical_type == "animals":
+            return [f"/World/Animals/{label}"]
+        if canonical_type == "objects":
+            return [f"/World/Objects/{label}"]
+        return []
+
+    def _next_free_stage_label(self, canonical_type: str, base: str, start_index: int) -> str:
+        for idx in range(max(1, int(start_index)), 10000):
+            label = f"{base}_{idx}"
+            if not self._any_stage_path_exists(self._expected_stage_paths(canonical_type, label)):
+                return label
+        raise ValueError(f"could not find a free generated stage name for {base!r}")
+
+    def _any_stage_path_exists(self, paths: list[str]) -> bool:
+        stage = omni.usd.get_context().get_stage()
+        if stage is None:
+            return False
+        for path in paths:
+            try:
+                prim = stage.GetPrimAtPath(path)
+                if prim and prim.IsValid():
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def _matches_spawned_entity(self, spawned, query: str) -> bool:
+        normalized_query = self._normalize_entity_query(query)
+        for candidate in self._spawned_entity_identifiers(spawned):
+            if self._normalize_entity_query(candidate) == normalized_query:
+                return True
+        return False
+
+    def _spawned_entity_identifiers(self, spawned) -> set[str]:
+        identifiers = set()
+        for attr_name in ("_prim_path", "_drone_prim", "_stage_prefix"):
+            value = getattr(spawned, attr_name, None)
+            if value:
+                self._add_path_identifiers(identifiers, str(value))
+
+        for attr_name in ("_drone_name", "ros_topic_identifier"):
+            value = getattr(spawned, attr_name, None)
+            if value:
+                identifiers.add(str(value))
+
+        return identifiers
+
+    def _add_path_identifiers(self, identifiers: set[str], path: str) -> None:
+        identifiers.add(path)
+        clean = path.strip("/")
+        if clean:
+            identifiers.add(clean)
+        parts = [part for part in clean.split("/") if part]
+        if parts:
+            identifiers.add(parts[-1])
+        if len(parts) >= 2:
+            identifiers.add(parts[-2])
+        if clean.endswith("/nova_carter") and len(parts) >= 2:
+            parent = "/" + "/".join(parts[:-1])
+            identifiers.add(parent)
+            identifiers.add(parent.strip("/"))
+
+    @staticmethod
+    def _normalize_entity_query(value: str) -> str:
+        return str(value or "").strip().strip("/").lower()
+
+    async def _remove_spawned_object(self, ctx, canonical_type: str, spawner, spawned) -> None:
+        if canonical_type == "drones":
+            cleanup = getattr(spawned, "cleanup", None)
+            if callable(cleanup):
+                result = cleanup()
+                if hasattr(result, "__await__"):
+                    await result
+            else:
+                destroy = getattr(spawned, "destroy", None)
+                if callable(destroy):
+                    destroy()
+            spawner.spawned.remove(spawned)
+            return
+
+        if canonical_type == "people":
+            self._remove_person(ctx, spawned)
+            spawner.spawned.remove(spawned)
+            return
+
+        if canonical_type == "carters":
+            self._remove_carter(ctx, spawned)
+            spawner.spawned.remove(spawned)
+            return
+
+        cleanup = getattr(spawned, "cleanup", None)
+        if callable(cleanup):
+            cleanup()
+        prim_path = getattr(spawned, "_prim_path", None)
+        if prim_path:
+            self._remove_stage_prim(ctx, str(prim_path))
+        spawner.spawned.remove(spawned)
+
+    def _remove_person(self, ctx, person) -> None:
+        try:
+            person.stop()
+        except Exception:
+            pass
+
+        stage_prefix = getattr(person, "_stage_prefix", None)
+        if not stage_prefix:
+            return
+
+        try:
+            for callback in (f"{stage_prefix}/state", f"{stage_prefix}/update"):
+                if ctx.world.physics_callback_exists(callback):
+                    ctx.world.remove_physics_callback(callback)
+            timeline_callback = f"{stage_prefix}/start_stop_sim"
+            if ctx.world.timeline_callback_exists(timeline_callback):
+                ctx.world.remove_timeline_callback(timeline_callback)
+        except Exception:
+            pass
+
+        self._remove_stage_prim(ctx, str(stage_prefix))
+
+    def _remove_carter(self, ctx, robot) -> None:
+        prim_path = getattr(robot, "_prim_path", None)
+        try:
+            robot.shutdown()
+        except Exception:
+            pass
+        if prim_path:
+            try:
+                callback = f"{prim_path}/update"
+                if ctx.world.physics_callback_exists(callback):
+                    ctx.world.remove_physics_callback(callback)
+            except Exception:
+                pass
+
+            parent_path = "/".join(str(prim_path).split("/")[:-1])
+            remove_path = parent_path if parent_path.startswith("/World/Carter/") else str(prim_path)
+            self._remove_stage_prim(ctx, remove_path)
+
+    def _remove_stage_prim(self, ctx, path: str) -> bool:
+        try:
+            prim = ctx.stage.GetPrimAtPath(path)
+            if not prim or not prim.IsValid():
+                return False
+            ctx.stage.RemovePrim(Sdf.Path(path))
+            return True
+        except Exception:
+            return False
+
+    def _save_current_spawned_paths(self, spawner) -> None:
+        paths = []
+        for spawned in getattr(spawner, "spawned", []) or []:
+            primary = self._primary_spawned_path(spawned)
+            if primary:
+                paths.append(primary)
+        if paths:
+            spawner._save_spawned_paths(paths)
+        else:
+            spawner._clear_spawned_paths()
+
+    @staticmethod
+    def _primary_spawned_path(spawned) -> str | None:
+        for attr_name in ("_prim_path", "_drone_prim", "_stage_prefix"):
+            value = getattr(spawned, attr_name, None)
+            if value:
+                return str(value)
+        return None
+
+    @staticmethod
+    def _truthy(value) -> bool:
+        if isinstance(value, bool):
+            return value
+        return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+    @staticmethod
+    def _normalize_ros_namespace(value) -> str:
+        text = str(value or "").strip().strip("/")
+        if not text:
+            return ""
+        segments = []
+        for segment in re.sub(r"/+", "/", text).split("/"):
+            safe = re.sub(r"[^0-9A-Za-z_]+", "_", segment).strip("_").lower()
+            if not safe:
+                continue
+            if safe[0].isdigit():
+                safe = f"n_{safe}"
+            segments.append(safe)
+        return "/".join(segments)
+
+    def _apply_runtime_defaults(
+        self,
+        canonical_type: str,
+        cfg: dict,
+        *,
+        ros_namespace_explicit: bool = False,
+        cmd_vel_topic_explicit: bool = False,
+    ) -> None:
         scene = self._scene_spawner
         idx = self._next_runtime_index(canonical_type)
         if canonical_type == "drones":
-            name = str(cfg.get("name") or f"Drone_{idx}")
+            name = str(cfg.get("name") or self._next_free_stage_label("drones", "Drone", idx))
             cfg["name"] = name
-            cfg.setdefault("ros_topic_identifier", name.lower())
+            self._apply_ros_namespace_default(cfg, name, ros_namespace_explicit)
             cfg.setdefault("publish_pose_ros", bool(self._first_config_value("drones", "publish_pose_ros", False)))
             cfg.setdefault("spawn_in_glade", True)
             cfg.setdefault(
                 "camera_defaults",
-                self._first_config_value("drones", "camera_defaults", {"FPS": 30, "Width": 640, "Height": 480}),
+                self._first_config_value(
+                    "drones",
+                    "camera_defaults",
+                    {"FPS": 30, "Width": 640, "Height": 480, "DepthLayers": 1},
+                ),
             )
+            if isinstance(cfg.get("camera_defaults"), dict):
+                cfg["camera_defaults"].setdefault("DepthLayers", 1)
             cfg.setdefault("sensors", {"publish_mode": "ros", "zmq_base_port": 5555, "cameras": []})
             backend = cfg.get("px4_mavlink_backend") or {}
             if not isinstance(backend, dict):
@@ -217,7 +556,9 @@ class RuntimeSpawner:
             cfg["stage_prefix"] = str(cfg["name"])
 
         if canonical_type == "people":
-            cfg.setdefault("stage_prefix", f"Person_{idx}")
+            if not cfg.get("stage_prefix"):
+                cfg["stage_prefix"] = self._next_free_stage_label("people", "Person", idx)
+            self._apply_ros_namespace_default(cfg, cfg["stage_prefix"], ros_namespace_explicit)
             cfg.setdefault("character_name", "male_adult_police_04")
             cfg.setdefault("spawn_in_glade", True)
             cfg.setdefault("loop", True)
@@ -225,18 +566,38 @@ class RuntimeSpawner:
             return
 
         if canonical_type == "carters":
-            cfg.setdefault("stage_prefix", f"Carter_{idx}")
+            if not cfg.get("stage_prefix"):
+                cfg["stage_prefix"] = self._next_free_stage_label("carters", "Carter", idx)
+            namespace = self._apply_ros_namespace_default(
+                cfg, cfg["stage_prefix"], ros_namespace_explicit
+            )
+            if not ros_namespace_explicit:
+                cfg.pop("ros_namespace", None)
             cfg.setdefault("spawn_in_glade", True)
             cfg.setdefault("init_yaw", 0.0)
             cfg.setdefault("usd_path", None)
+            cfg.setdefault("control_mode", "waypoint")
             cfg.setdefault("loop", False)
             cfg.setdefault("speed", 1.0)
+            cfg.setdefault(
+                "lidar_far_range_m",
+                self._first_config_value("carters", "lidar_far_range_m", 5.0),
+            )
+            cfg.setdefault(
+                "lidar_full_scan",
+                self._first_config_value("carters", "lidar_full_scan", True),
+            )
             cfg.setdefault("min_clearance_m", 1.0)
             cfg.setdefault("startup_settle_time_s", 1.0)
+            cfg.setdefault("drive_backend", "cmd_vel")
+            if not cmd_vel_topic_explicit:
+                cfg["cmd_vel_topic"] = f"/{namespace}/cmd_vel" if ros_namespace_explicit else "/cmd_vel"
             return
 
         if canonical_type == "animals":
-            cfg.setdefault("stage_prefix", f"Animal_{idx}")
+            if not cfg.get("stage_prefix"):
+                cfg["stage_prefix"] = self._next_free_stage_label("animals", "Animal", idx)
+            self._apply_ros_namespace_default(cfg, cfg["stage_prefix"], ros_namespace_explicit)
             cfg.setdefault("init_yaw", 0.0)
             cfg.setdefault("scale", 1.0)
             cfg.setdefault("source_up_axis", "Y")
@@ -247,7 +608,9 @@ class RuntimeSpawner:
             return
 
         if canonical_type == "objects":
-            cfg.setdefault("stage_prefix", f"Object_{idx}")
+            if not cfg.get("stage_prefix"):
+                cfg["stage_prefix"] = self._next_free_stage_label("objects", "Object", idx)
+            self._apply_ros_namespace_default(cfg, cfg["stage_prefix"], ros_namespace_explicit)
             cfg.setdefault("init_yaw", 0.0)
             cfg.setdefault("scale", 1.0)
             cfg.setdefault("source_up_axis", "Y")

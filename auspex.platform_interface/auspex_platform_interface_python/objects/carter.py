@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import json
 import math
+import re
+from copy import deepcopy
+from pathlib import Path
 from typing import Optional, Sequence
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
 from ..utils.terminal_logger import info, warn
+import carb
 import omni.client
 import omni.usd
-from pxr import Gf, UsdGeom
+from pxr import Gf, Sdf, Usd, UsdGeom
 from isaacsim.storage.native import get_assets_root_path
 from isaacsim.robot.wheeled_robots.robots import WheeledRobot
 from isaacsim.robot.wheeled_robots.controllers import DifferentialController
@@ -19,6 +24,13 @@ from isaacsim.core.utils.types import ArticulationAction
 from isaacsim.core.utils.prims import define_prim
 
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
+
+try:
+	import rclpy
+	from geometry_msgs.msg import Twist
+except Exception:  # pragma: no cover - depends on ROS runtime
+	rclpy = None
+	Twist = None
 
 
 DEFAULT_CARTER_USD = "/Isaac/Samples/ROS2/Robots/Nova_Carter_ROS.usd"
@@ -31,6 +43,17 @@ DEFAULT_CARTER_FALLBACK_URL = (
 NOVA_CARTER_WHEEL_RADIUS = 0.125
 NOVA_CARTER_WHEEL_BASE = 0.413
 NOVA_CARTER_WHEEL_DOF_NAMES = ["joint_wheel_left", "joint_wheel_right"]
+DRIVE_BACKEND_CMD_VEL = "cmd_vel"
+DRIVE_BACKEND_WHEELS = "wheels"
+OMNI_LIDAR_CORE_API = "OmniSensorGenericLidarCoreAPI"
+RTX_LIDAR_PLUGIN_NAME = "omni.sensors.nv.lidar.lidar_core.plugin"
+LIDAR_MODEL_CONFIG_ATTRS = ("sensorModelConfig", "rtxsensor:modelConfig")
+LIDAR_FAR_RANGE_ATTRS = (
+	"omni:sensor:Core:farRangeM",
+	"farRangeM",
+	"inputs:farRangeM",
+)
+LIDAR_PROFILE_SETTING = "/app/sensors/nv/lidar/profileBaseFolder"
 
 
 class CarterRobot:
@@ -51,12 +74,22 @@ class CarterRobot:
 		arrival_tolerance: float = 0.2,
 		heading_tolerance: float = 0.1,
 		startup_settle_time_s: float = 1.0,
+		enable_local_control: bool = True,
+		drive_backend: str = DRIVE_BACKEND_CMD_VEL,
+		cmd_vel_topic: str = "/cmd_vel",
+		ros_namespace: Optional[str] = None,
+		ros_topic_identifier: Optional[str] = None,
+		lidar_far_range_m: float = 5.0,
+		lidar_full_scan: bool = True,
 	) -> None:
 		self._world = PegasusInterface().world
 
 		prefix = stage_prefix or "Carter"
 		# Keep the existing stage path stable while composing the ROS2-enabled asset.
 		self._prim_path = f"/World/Carter/{prefix}/nova_carter"
+		self.ros_topic_identifier = self._normalize_ros_namespace(
+			ros_topic_identifier or ros_namespace or prefix.split("/")[-1]
+		)
 
 		resolved_usd = self._select_usd_path(usd_path)
 		warn(f"[CarterRobot] Spawning at {self._prim_path} using {resolved_usd}")
@@ -65,6 +98,11 @@ class CarterRobot:
 		stage = omni.usd.get_context().get_stage()
 		root_prim = define_prim(self._prim_path, "Xform")
 		root_prim.GetReferences().AddReference(resolved_usd)
+		if ros_namespace:
+			self._configure_ros_namespace(stage, root_prim, ros_namespace)
+		self._lidar_far_range_m = self._positive_float(lidar_far_range_m, 5.0)
+		self._lidar_full_scan = bool(lidar_full_scan)
+		self._configure_lidar(stage, root_prim, self._lidar_far_range_m, self._lidar_full_scan)
 		# vs = root_prim.GetVariantSets()
 
 		# def set_variant(name: str, value: str):
@@ -100,14 +138,41 @@ class CarterRobot:
 			create_robot=False,  # Already loaded above
 		)
 
+		self._enable_local_control = bool(enable_local_control)
+		self._drive_backend = str(drive_backend or DRIVE_BACKEND_CMD_VEL).strip().lower()
+		if self._drive_backend not in {DRIVE_BACKEND_CMD_VEL, DRIVE_BACKEND_WHEELS}:
+			warn(
+				f"[CarterRobot] Unknown drive_backend={drive_backend!r}; "
+				f"falling back to {DRIVE_BACKEND_CMD_VEL}"
+			)
+			self._drive_backend = DRIVE_BACKEND_CMD_VEL
+		if self._enable_local_control and self._drive_backend == DRIVE_BACKEND_CMD_VEL and (rclpy is None or Twist is None):
+			warn("[CarterRobot] ROS Twist publisher unavailable; falling back to direct wheel control")
+			self._drive_backend = DRIVE_BACKEND_WHEELS
+		self._cmd_vel_topic = str(cmd_vel_topic or "/cmd_vel")
+		self._cmd_vel_node = None
+		self._cmd_vel_publisher = None
+
 		# DifferentialController for velocity commands
-		self._diff_controller = DifferentialController(
-			name=f"{prefix}_diff_ctrl",
-			wheel_radius=NOVA_CARTER_WHEEL_RADIUS,
-			wheel_base=NOVA_CARTER_WHEEL_BASE,
-			max_linear_speed=max_linear_speed,
-			max_angular_speed=max_angular_speed,
+		self._diff_controller = (
+			DifferentialController(
+				name=f"{prefix}_diff_ctrl",
+				wheel_radius=NOVA_CARTER_WHEEL_RADIUS,
+				wheel_base=NOVA_CARTER_WHEEL_BASE,
+				max_linear_speed=max_linear_speed,
+				max_angular_speed=max_angular_speed,
+			)
+			if self._enable_local_control and self._drive_backend == DRIVE_BACKEND_WHEELS
+			else None
 		)
+		if self._enable_local_control and self._drive_backend == DRIVE_BACKEND_CMD_VEL:
+			node_suffix = re.sub(r"[^0-9A-Za-z_]", "_", self.ros_topic_identifier)
+			self._cmd_vel_node = rclpy.create_node(f"carter_cmd_vel_{node_suffix}")
+			self._cmd_vel_publisher = self._cmd_vel_node.create_publisher(Twist, self._cmd_vel_topic, 10)
+			warn(
+				f"[CarterRobot] {self.ros_topic_identifier}: waypoint drive uses "
+				f"{self._cmd_vel_topic} (geometry_msgs/Twist)"
+			)
 
 		self._target_position: Optional[np.ndarray] = None
 		self._target_speed = 0.0
@@ -122,13 +187,28 @@ class CarterRobot:
 		self._initialized = False
 		self._current_linear = 0.0
 		self._current_angular = 0.0
-		self.ros_topic_identifier = prefix.split("/")[-1].lower()
+		self._drive_log_accum = 0.0
+		self._drive_log_period_s = 1.0
 		# External waypoint controller (e.g., SimpleCarterController)
 		self._waypoint_controller = controller
 		if self._waypoint_controller:
 			self._waypoint_controller.initialize(self)
 
-		self._world.add_physics_callback(self._prim_path + "/update", self._physics_step)
+		if self._enable_local_control:
+			self._world.add_physics_callback(self._prim_path + "/update", self._physics_step)
+		else:
+			try:
+				carb.settings.get_settings().set_bool(
+					"/exts/isaacsim.ros2.bridge/publish_without_verification",
+					True,
+				)
+			except Exception:
+				pass
+			warn(
+				"[CarterRobot] Native ROS2 Carter control enabled; "
+				"not registering Auspex waypoint/wheel controller. "
+				"Use /cmd_vel and /chassis/odom from the Carter USD graph."
+			)
 
 	def _resolve_usd_path(self, usd_path: Optional[str]) -> str:
 		if usd_path and (
@@ -155,6 +235,418 @@ class CarterRobot:
 
 		return self._resolve_usd_path(None)
 
+	def _configure_ros_namespace(self, stage, root_prim, namespace: str) -> None:
+		if stage is None or root_prim is None or not root_prim.IsValid():
+			return
+		try:
+			stage.Load(Sdf.Path(self._prim_path))
+		except Exception:
+			pass
+
+		namespace = self._normalize_ros_namespace(namespace)
+		if not namespace:
+			return
+
+		namespace_changes = []
+		topic_changes = []
+		for prim in Usd.PrimRange(root_prim):
+			ns_attr = prim.GetAttribute("inputs:nodeNamespace")
+			if ns_attr and ns_attr.IsValid():
+				old_namespace = ns_attr.Get()
+				try:
+					ns_attr.Set(namespace)
+					if old_namespace != namespace:
+						namespace_changes.append(f"{prim.GetPath()}:nodeNamespace {old_namespace!r}->{namespace!r}")
+				except Exception as exc:
+					warn(f"[CarterRobot] Failed to set {ns_attr.GetPath()} namespace={namespace!r}: {exc}")
+
+			topic_attr = prim.GetAttribute("inputs:topicName")
+			if topic_attr and topic_attr.IsValid():
+				old_topic = topic_attr.Get()
+				new_topic = self._namespace_topic_name(old_topic, namespace)
+				if new_topic != old_topic:
+					try:
+						topic_attr.Set(new_topic)
+						topic_changes.append(f"{prim.GetPath()}:topicName {old_topic!r}->{new_topic!r}")
+					except Exception as exc:
+						warn(f"[CarterRobot] Failed to set {topic_attr.GetPath()} topicName={new_topic!r}: {exc}")
+
+		if namespace_changes or topic_changes:
+			summary = "; ".join((namespace_changes + topic_changes)[:12])
+			total = len(namespace_changes) + len(topic_changes)
+			if total > 12:
+				summary += f"; +{total - 12} more"
+			warn(
+				f"[CarterRobot] {self.ros_topic_identifier}: configured Carter ROS namespace "
+				f"{namespace!r}: {summary}"
+			)
+
+	def _configure_lidar(self, stage, root_prim, far_range_m: float, full_scan: bool) -> None:
+		if stage is None or root_prim is None or not root_prim.IsValid():
+			return
+		try:
+			stage.Load(Sdf.Path(self._prim_path))
+		except Exception:
+			pass
+
+		far_range_m = self._positive_float(far_range_m, 5.0)
+		profile_changes = []
+		attr_changes = []
+		rtx_lidars = []
+		legacy_lidars = []
+		helper_changes = []
+		helper_count = 0
+		for prim in Usd.PrimRange(root_prim):
+			node_type = self._attr_value(prim, "node:type")
+			if str(node_type).endswith(".ROS2RtxLidarHelper"):
+				helper_count += 1
+				helper_summary = self._configure_lidar_helper_publish_mode(prim, full_scan)
+				if helper_summary:
+					helper_changes.append(helper_summary)
+
+			implementation = self._rtx_lidar_implementation(prim)
+			if implementation:
+				rtx_lidars.append(f"{prim.GetPath()}={implementation}")
+			else:
+				legacy_implementation = self._legacy_lidar_implementation(prim)
+				if legacy_implementation:
+					legacy_lidars.append(f"{prim.GetPath()}={legacy_implementation}")
+				continue
+
+			config_name = self._lidar_model_config_name(prim)
+			if config_name:
+				ranged_name, summary = self._write_lidar_range_profile(config_name, far_range_m)
+				if ranged_name:
+					self._set_lidar_model_config_name(prim, ranged_name)
+					profile_changes.append(
+						f"{prim.GetPath()}:{implementation}:{config_name}->{ranged_name} ({summary})"
+					)
+					continue
+
+			summary = self._set_authored_lidar_far_range(prim, far_range_m)
+			if summary:
+				attr_changes.append(f"{prim.GetPath()}:{implementation}:{summary}")
+
+		detected = "; ".join(rtx_lidars[:6])
+		if len(rtx_lidars) > 6:
+			detected += f"; +{len(rtx_lidars) - 6} more"
+		legacy = "; ".join(legacy_lidars[:6])
+		if len(legacy_lidars) > 6:
+			legacy += f"; +{len(legacy_lidars) - 6} more"
+
+		if profile_changes:
+			warn(
+				f"[CarterRobot] {self.ros_topic_identifier}: lidar_far_range_m={far_range_m:.2f} "
+				f"wrote RTX/Omniverse lidar profile(s), ros2_lidar_helpers={helper_count}: "
+				+ "; ".join(profile_changes)
+			)
+		elif attr_changes:
+			warn(
+				f"[CarterRobot] {self.ros_topic_identifier}: lidar_far_range_m={far_range_m:.2f} "
+				f"set authored RTX/Omniverse lidar far range attr(s), "
+				f"ros2_lidar_helpers={helper_count}: "
+				+ "; ".join(attr_changes)
+			)
+		else:
+			detail = f"rtx_lidars=[{detected or 'none'}]"
+			if legacy_lidars:
+				detail += f", ignored_legacy_lidars=[{legacy}]"
+			warn(
+				f"[CarterRobot] {self.ros_topic_identifier}: lidar_far_range_m={far_range_m:.2f} "
+				f"found no writable Carter RTX/Omniverse lidar profile/modelConfig or farRangeM attr; "
+				f"ros2_lidar_helpers={helper_count}, {detail}"
+			)
+
+		if helper_changes:
+			warn(
+				f"[CarterRobot] {self.ros_topic_identifier}: lidar_full_scan={bool(full_scan)} "
+				f"configured RTX point-cloud helper(s): "
+				+ "; ".join(helper_changes)
+			)
+
+	def _lidar_model_config_name(self, prim) -> Optional[str]:
+		for attr_name in LIDAR_MODEL_CONFIG_ATTRS:
+			value = self._attr_value(prim, attr_name)
+			if value:
+				return str(value)
+		return None
+
+	def _set_lidar_model_config_name(self, prim, config_name: str) -> None:
+		changed = False
+		for attr_name in LIDAR_MODEL_CONFIG_ATTRS:
+			attr = prim.GetAttribute(attr_name)
+			if attr and attr.IsValid():
+				attr.Set(config_name)
+				changed = True
+		if not changed:
+			prim.CreateAttribute("sensorModelConfig", Sdf.ValueTypeNames.String, False).Set(config_name)
+			prim.CreateAttribute("rtxsensor:modelConfig", Sdf.ValueTypeNames.Token, False).Set(config_name)
+
+	def _write_lidar_range_profile(self, config_name: str, far_range_m: float) -> tuple[Optional[str], str]:
+		source_path = self._find_lidar_profile(config_name)
+		if source_path is None:
+			warn(f"[CarterRobot] Lidar profile {config_name!r} not found; falling back to authored attrs")
+			return None, "source profile missing"
+		try:
+			source_profile = json.loads(source_path.read_text(encoding="utf-8"))
+		except Exception as exc:
+			warn(f"[CarterRobot] Failed to read lidar profile {source_path}: {exc}")
+			return None, "source profile unreadable"
+
+		ranged = deepcopy(source_profile)
+		changed, summary = self._set_lidar_profile_far_range(ranged, far_range_m)
+		if not changed:
+			return None, summary
+
+		profile_dir = self._generated_lidar_profile_dir()
+		profile_dir.mkdir(parents=True, exist_ok=True)
+		ranged_name = self._range_lidar_profile_name(config_name, far_range_m)
+		out_path = profile_dir / f"{ranged_name}.json"
+		out_path.write_text(json.dumps(ranged, indent=2) + "\n", encoding="utf-8")
+		self._register_lidar_profile_folder(profile_dir)
+		return ranged_name, summary
+
+	def _set_lidar_profile_far_range(self, profile_data: dict, far_range_m: float) -> tuple[bool, str]:
+		body = profile_data.get("profile", profile_data)
+		if not isinstance(body, dict):
+			return False, "profile body is not an object"
+
+		far_range_m = self._positive_float(far_range_m, 5.0)
+		old_far_range = body.get("farRangeM")
+		body["farRangeM"] = far_range_m
+		range_changes = 0
+		ranges = body.get("ranges")
+		if isinstance(ranges, list):
+			for range_cfg in ranges:
+				if not isinstance(range_cfg, dict) or "max" not in range_cfg:
+					continue
+				old_max = self._float_or_none(range_cfg.get("max"))
+				new_max = far_range_m if old_max is None else min(old_max, far_range_m)
+				if old_max is None or abs(old_max - new_max) > 1e-6:
+					range_cfg["max"] = new_max
+					range_changes += 1
+
+		summary = f"farRangeM {self._format_number(old_far_range)}->{self._format_number(far_range_m)}"
+		if range_changes:
+			summary += f", capped {range_changes} per-emitter range max value(s)"
+		return True, summary
+
+	def _find_lidar_profile(self, config_name: str) -> Optional[Path]:
+		expected = f"{config_name}.json"
+		for folder in self._lidar_profile_search_dirs():
+			path = folder / expected
+			if path.exists():
+				return path
+		for folder in self._lidar_profile_search_dirs():
+			try:
+				for path in folder.glob("*.json"):
+					if path.stem == config_name:
+						return path
+			except Exception:
+				continue
+		return None
+
+	def _lidar_profile_search_dirs(self) -> list[Path]:
+		dirs = []
+		settings = carb.settings.get_settings()
+		try:
+			configured = settings.get(LIDAR_PROFILE_SETTING) or []
+		except Exception:
+			configured = []
+		if isinstance(configured, str):
+			configured = [configured]
+		for item in configured:
+			path = Path(str(item))
+			if path.exists():
+				dirs.append(path)
+
+		for parent in Path(__file__).resolve().parents:
+			rtx_root = parent / "exts" / "isaacsim.sensors.rtx" / "data" / "lidar_configs"
+			if rtx_root.exists():
+				dirs.extend([p for p in rtx_root.rglob("*") if p.is_dir()])
+			common_root = parent / "extscache"
+			if common_root.exists():
+				dirs.extend([p for p in common_root.glob("omni.sensors.nv.common*/data/lidar") if p.is_dir()])
+
+		dirs.append(self._generated_lidar_profile_dir())
+		unique = []
+		seen = set()
+		for path in dirs:
+			key = str(path)
+			if key not in seen:
+				unique.append(path)
+				seen.add(key)
+		return unique
+
+	def _generated_lidar_profile_dir(self) -> Path:
+		return Path(__file__).resolve().parents[2] / "cache" / "lidar_profiles"
+
+	def _register_lidar_profile_folder(self, folder: Path) -> None:
+		settings = carb.settings.get_settings()
+		folder_text = str(folder)
+		try:
+			current = settings.get(LIDAR_PROFILE_SETTING) or []
+		except Exception:
+			current = []
+		if isinstance(current, str):
+			current = [current]
+		current = [str(item) for item in current]
+		if folder_text not in current:
+			settings.set(LIDAR_PROFILE_SETTING, current + [folder_text])
+
+	def _range_lidar_profile_name(self, config_name: str, far_range_m: float) -> str:
+		safe_config = re.sub(r"[^A-Za-z0-9_]+", "_", str(config_name)).strip("_") or "lidar"
+		range_text = f"{self._positive_float(far_range_m, 5.0):.3f}".rstrip("0").rstrip(".").replace(".", "p")
+		return f"Auspex_{safe_config}_far_{range_text}m"
+
+	def _rtx_lidar_implementation(self, prim) -> Optional[str]:
+		if prim.GetTypeName() == "OmniLidar":
+			return "OmniverseLidar(OmniLidar)"
+		plugin_name = self._attr_value(prim, "sensorModelPluginName")
+		if str(plugin_name or "") == RTX_LIDAR_PLUGIN_NAME:
+			return "RTX/OmniverseLidar(sensorModelPluginName)"
+		camera_sensor_type = self._attr_value(prim, "cameraSensorType")
+		if str(camera_sensor_type or "") == "lidar" and self._lidar_model_config_name(prim):
+			return "RTX/OmniverseLidar(cameraSensorType)"
+		path_or_type = f"{prim.GetPath()} {prim.GetTypeName()}".lower()
+		if self._lidar_model_config_name(prim) and "lidar" in path_or_type:
+			return "RTX/OmniverseLidar(modelConfig)"
+		try:
+			if prim.HasAPI(OMNI_LIDAR_CORE_API):
+				return "OmniverseLidar(CoreAPI)"
+		except Exception:
+			pass
+		return None
+
+	def _legacy_lidar_implementation(self, prim) -> Optional[str]:
+		node_type = str(self._attr_value(prim, "node:type", "") or "")
+		if "range_sensor" in node_type or "IsaacReadLidarBeams" in node_type:
+			return "legacy_range_sensor_graph"
+		type_name = str(prim.GetTypeName() or "")
+		path_text = str(prim.GetPath()).lower()
+		if "lidar" not in path_text and "lidar" not in type_name.lower():
+			return None
+		legacy_attrs = (
+			"minRange",
+			"maxRange",
+			"horizontalFov",
+			"horizontalResolution",
+			"verticalFov",
+			"verticalResolution",
+			"rotationRate",
+			"drawLines",
+		)
+		if any(prim.HasAttribute(attr_name) for attr_name in legacy_attrs):
+			return "legacy_physx_or_range_lidar"
+		return None
+
+	def _set_authored_lidar_far_range(self, prim, far_range_m: float) -> Optional[str]:
+		updates = []
+		for attr_name in LIDAR_FAR_RANGE_ATTRS:
+			attr = prim.GetAttribute(attr_name)
+			if not attr or not attr.IsValid():
+				continue
+			old_value = attr.Get()
+			try:
+				attr.Set(float(far_range_m))
+			except Exception as exc:
+				warn(f"[CarterRobot] Failed to set {attr.GetPath()} to farRangeM={far_range_m:.2f}: {exc}")
+				continue
+			updates.append(f"{attr_name} {self._format_number(old_value)}->{self._format_number(far_range_m)}")
+		return ", ".join(updates) if updates else None
+
+	def _configure_lidar_helper_publish_mode(self, prim, full_scan: bool) -> Optional[str]:
+		sensor_type = str(self._attr_value(prim, "inputs:type", "") or "").strip()
+		topic = str(self._attr_value(prim, "inputs:topicName", "") or "").lower()
+		path_text = str(prim.GetPath()).lower()
+		looks_like_point_cloud = sensor_type == "point_cloud" or any(
+			token in f"{topic} {path_text}"
+			for token in ("point_cloud", "pointcloud", "points", "pcl")
+		)
+		if not looks_like_point_cloud:
+			return None
+
+		attr = prim.GetAttribute("inputs:fullScan")
+		old_value = attr.Get() if attr and attr.IsValid() else None
+		if not attr or not attr.IsValid():
+			attr = prim.CreateAttribute("inputs:fullScan", Sdf.ValueTypeNames.Bool, False)
+		try:
+			attr.Set(bool(full_scan))
+		except Exception as exc:
+			warn(f"[CarterRobot] Failed to set {attr.GetPath()} fullScan={bool(full_scan)}: {exc}")
+			return None
+		if old_value == bool(full_scan):
+			return None
+		return f"{prim.GetPath()}:fullScan {old_value}->{bool(full_scan)}"
+
+	@classmethod
+	def _namespace_topic_name(cls, topic_name, namespace: str):
+		if topic_name is None:
+			return topic_name
+		text = str(topic_name).strip()
+		if not text or not text.startswith("/"):
+			return topic_name
+		namespace = cls._normalize_ros_namespace(namespace)
+		if not namespace:
+			return topic_name
+		base_topic = text.strip("/")
+		if not base_topic or base_topic == namespace or base_topic.startswith(f"{namespace}/"):
+			return f"/{base_topic}" if base_topic else topic_name
+		return f"/{namespace}/{base_topic}"
+
+	@staticmethod
+	def _normalize_ros_namespace(value: Optional[str]) -> str:
+		text = str(value or "").strip().strip("/")
+		if not text:
+			return ""
+		segments = []
+		for segment in re.sub(r"/+", "/", text).split("/"):
+			safe = re.sub(r"[^0-9A-Za-z_]+", "_", segment).strip("_").lower()
+			if not safe:
+				continue
+			if safe[0].isdigit():
+				safe = f"n_{safe}"
+			segments.append(safe)
+		return "/".join(segments)
+
+	@staticmethod
+	def _attr_value(prim, attr_name: str, default=None):
+		attr = prim.GetAttribute(attr_name)
+		if not attr or not attr.IsValid():
+			return default
+		value = attr.Get()
+		return default if value is None else value
+
+	@staticmethod
+	def _float_or_none(value) -> Optional[float]:
+		try:
+			parsed = float(value)
+		except (TypeError, ValueError):
+			return None
+		return parsed if math.isfinite(parsed) else None
+
+	@staticmethod
+	def _positive_float(value, default: float = 1.0) -> float:
+		try:
+			parsed = float(value)
+		except (TypeError, ValueError):
+			parsed = float(default)
+		if not math.isfinite(parsed) or parsed <= 0.0:
+			parsed = float(default)
+		return max(0.001, parsed)
+
+	@staticmethod
+	def _format_number(value) -> str:
+		if value is None:
+			return "missing"
+		try:
+			parsed = float(value)
+		except (TypeError, ValueError):
+			return str(value)
+		if not math.isfinite(parsed):
+			return str(value)
+		return f"{parsed:.3f}".rstrip("0").rstrip(".")
+
 	def get_position(self) -> np.ndarray:
 		"""Get current world position [x, y, z]."""
 		pos, _ = self._robot.get_world_pose()
@@ -173,14 +665,46 @@ class CarterRobot:
 		self._target_position = np.array(position, dtype=float)
 		self._target_speed = min(float(speed), self._max_linear_speed)
 
+	def clear_target_position(self, *, stop: bool = True) -> None:
+		"""Clear waypoint ownership of the drivetrain.
+
+		For cmd_vel mode this publishes one zero Twist only when we were actively
+		commanding motion, then stays quiet so manual cmd_vel can drive the robot.
+		"""
+		was_active = self._target_position is not None or abs(self._current_linear) > 1e-4 or abs(self._current_angular) > 1e-4
+		self._target_position = None
+		self._target_speed = 0.0
+		if stop and was_active:
+			self._apply_velocity(0.0, 0.0, 0.0)
+
+	def shutdown(self) -> None:
+		self.clear_target_position(stop=True)
+		if self._cmd_vel_node is not None:
+			try:
+				self._cmd_vel_node.destroy_node()
+			except Exception:
+				pass
+			self._cmd_vel_node = None
+			self._cmd_vel_publisher = None
+
 	def _physics_step(self, dt: float) -> None:
 		"""Called each physics step to drive toward target."""
+		if not self._enable_local_control:
+			return
 		#pass
 		#Initialize robot articulation on first step
 		if not self._initialized:
 			self._robot.initialize()
 			self._robot.post_reset()
 			self._initialized = True
+			try:
+				names, indices = self._robot.get_articulation_controller_properties()
+				warn(
+					f"[CarterRobot] {self.ros_topic_identifier}: wheel_dofs="
+					f"{names} indices={indices} drive_backend={self._drive_backend}"
+				)
+			except Exception as exc:
+				warn(f"[CarterRobot] {self.ros_topic_identifier}: failed to inspect wheel DOFs: {exc}")
 			return
 
 		# Let external waypoint controller update target
@@ -192,12 +716,14 @@ class CarterRobot:
 		# Carter_2 stays idle, which made them diverge right after spawn.
 		if self._startup_settle_elapsed_s < self._startup_settle_time_s:
 			self._startup_settle_elapsed_s += max(0.0, float(dt))
-			self._apply_velocity(0.0, 0.0, dt)
+			if self._target_position is not None:
+				self._apply_velocity(0.0, 0.0, dt)
 			return
 
 		# No target = stop
 		if self._target_position is None:
-			self._apply_velocity(0.0, 0.0, dt)
+			if self._drive_backend == DRIVE_BACKEND_WHEELS:
+				self._apply_velocity(0.0, 0.0, dt)
 			return
 
 		current_pos = self.get_position()
@@ -209,7 +735,7 @@ class CarterRobot:
 
 		# Arrived?
 		if dist < self._arrival_tolerance:
-			self._apply_velocity(0.0, 0.0, dt)
+			self.clear_target_position(stop=True)
 			return
 
 		# Compute desired heading
@@ -230,7 +756,8 @@ class CarterRobot:
 		angular_limit = self._max_angular_speed * (1.0 - 0.7 * speed_ratio)
 		angular_vel = np.clip(angular_vel, -angular_limit, angular_limit)
 
-		self._apply_velocity(linear_vel, angular_vel, dt)
+		applied = self._apply_velocity(linear_vel, angular_vel, dt)
+		self._log_drive(current_pos, dist, desired_yaw, current_yaw, yaw_error, linear_vel, angular_vel, applied, dt)
 
 	def _apply_velocity(self, linear: float, angular: float, dt: float) -> None:
 		"""Send velocity command to wheels via DifferentialController with slew limiting."""
@@ -242,8 +769,53 @@ class CarterRobot:
 		else:
 			self._current_linear = float(linear)
 			self._current_angular = float(angular)
+		if self._drive_backend == DRIVE_BACKEND_CMD_VEL:
+			self._publish_cmd_vel(self._current_linear, self._current_angular)
+			return np.array([self._current_linear, self._current_angular], dtype=float)
+		if self._diff_controller is None:
+			return None
 		action = self._diff_controller.forward(np.array([self._current_linear, self._current_angular]))
 		self._robot.apply_wheel_actions(action)
+		return action.joint_velocities
+
+	def _publish_cmd_vel(self, linear: float, angular: float) -> None:
+		if self._cmd_vel_publisher is None or Twist is None:
+			return
+		msg = Twist()
+		msg.linear.x = float(linear)
+		msg.angular.z = float(angular)
+		self._cmd_vel_publisher.publish(msg)
+
+	def _log_drive(
+		self,
+		current_pos: np.ndarray,
+		dist: float,
+		desired_yaw: float,
+		current_yaw: float,
+		yaw_error: float,
+		linear_vel: float,
+		angular_vel: float,
+		applied,
+		dt: float,
+	) -> None:
+		self._drive_log_accum += max(0.0, float(dt))
+		if self._drive_log_accum < self._drive_log_period_s:
+			return
+		self._drive_log_accum = 0.0
+		if applied is None:
+			applied_text = "none"
+		elif self._drive_backend == DRIVE_BACKEND_CMD_VEL:
+			applied_text = f"twist=({float(applied[0]):.2f}, {float(applied[1]):.2f}) topic={self._cmd_vel_topic}"
+		else:
+			applied_text = f"wheel_vel=({float(applied[0]):.2f}, {float(applied[1]):.2f})"
+		warn(
+			f"[CarterRobot] {self.ros_topic_identifier}: drive "
+			f"dist={dist:.2f} pos=({current_pos[0]:.2f}, {current_pos[1]:.2f}) "
+			f"yaw={current_yaw:.2f} desired_yaw={desired_yaw:.2f} yaw_error={yaw_error:.2f} "
+			f"cmd=({linear_vel:.2f}, {angular_vel:.2f}) "
+			f"slewed=({self._current_linear:.2f}, {self._current_angular:.2f}) "
+			f"backend={self._drive_backend} {applied_text}"
+		)
 
 	@staticmethod
 	def _normalize_angle(angle: float) -> float:

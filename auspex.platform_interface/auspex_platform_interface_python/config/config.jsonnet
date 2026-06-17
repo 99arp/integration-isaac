@@ -5,7 +5,7 @@ local droneSection = import 'sections/drones.libsonnet';
 local characterSection = import 'sections/characters.libsonnet';
 local forestSection = import 'sections/forest.libsonnet';
 
-// ══════════════════════════════════════════════════════════════════════════
+
 //  DEMO SETTINGS — 
 
 local demo_config = "config1";
@@ -16,21 +16,21 @@ local configs = {
   config1: {
     lat: 47.836262,
     lon: 11.614310,
-    aoi_size_m: 250,
+    aoi_size_m: 50,
     use_heightmap: false,
     camera_fps: 10,
     camera_width: 320,
     camera_height: 240,
-    physics_hz: 60,
+    physics_hz: 100,
     render_hz: 30,
     render_quality: "high",
     num_drones: 1,
     num_people: 1,
     num_carters: 1,
     canopy_density_per_m2: 0.05,
-    canopy_max_instances: 500,
-    grass_max_instances: 3000,
-    shrubs_max_instances: 500,
+    canopy_max_instances: 50,
+    grass_max_instances: 300,
+    shrubs_max_instances: 50,
   },
 
   config2: {
@@ -41,7 +41,7 @@ local configs = {
     camera_fps: 10,
     camera_width: 320,
     camera_height: 240,
-    physics_hz: 60,
+    physics_hz: 100,
     render_hz: 30,
     render_quality: "medium",
     num_drones: 2,
@@ -108,6 +108,10 @@ local settings = {
   drone_camera_fps: demo.camera_fps,
   drone_camera_width: demo.camera_width,
   drone_camera_height: demo.camera_height,
+  drone_depth_layers: 1,
+  carter_lidar_far_range_m: 5.0,
+  carter_lidar_full_scan: true,
+  enable_motion_bvh: true,
 
   // Common boolean toggles. Keep the user-facing on/off switches here.
   // Runtime-spawn mode: build the world shell on play, but do not spawn any
@@ -172,6 +176,8 @@ local forestConfig = forestSection(settings, terrain);
   world_manager: {
     enabled: true,
     node_name: "world_manager",
+    add_service: "/world_manager/add",
+    remove_service: "/world_manager/remove",
     spawn_service: "/world_manager/spawn",
     spawn_topic: "/world_manager/spawn_string",
   },
@@ -195,6 +201,7 @@ local forestConfig = forestSection(settings, terrain);
   // RTX visual quality: "low" | "medium" | "high". Applied as carb /rtx/*
   // settings at extension startup (see extension.py _apply_render_quality).
   render_quality: settings.render_quality,
+  enable_motion_bvh: settings.enable_motion_bvh,
 
   camera_defaults: droneConfig.camera_defaults,
 

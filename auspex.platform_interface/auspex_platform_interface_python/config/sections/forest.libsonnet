@@ -89,6 +89,7 @@ function(settings, terrain)
     shrubs_prototype_root: "ShrubPrototypes",
     shrubs_instancer_path: "ShrubInstancer",
     shrubs_scale_multiplier: 1.0,
+    shrubs_remove_collision: settings.forest_grass_remove_collision,
     debris_models: [],
     debris_cluster_density_per_m2: 0.0006,
     debris_cluster_radius_m: 2.0,

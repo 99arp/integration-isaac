@@ -50,6 +50,7 @@ class Extension(omni.ext.IExt):
         carb.log_info(f"Auspex Platform Interface on_startup: {ext_id}")
         self._config_loader = ConfigLoader()
         self._apply_render_quality()
+        self._apply_sensor_motion_bvh()
         self._spawner = Spawner(config=self._config_loader)
         self._ui_builder = UIBuilder(
             self._config_loader,
@@ -125,6 +126,35 @@ class Extension(omni.ext.IExt):
             except Exception as e:
                 carb.log_warn(f"[Extension] Could not set {key}={value}: {e}")
         carb.log_info(f"[Extension] render_quality={quality}; applied {len(applied)} RTX settings")
+
+    def _apply_sensor_motion_bvh(self):
+        """Enable RTX sensor motion BVH before any lidar sensors are spawned."""
+        try:
+            enabled = bool(self._config_loader.get("enable_motion_bvh", True))
+        except Exception:
+            enabled = True
+
+        if not enabled:
+            carb.log_info("[Extension] enable_motion_bvh=false; leaving RTX sensor motion BVH defaults")
+            return
+
+        settings = {
+            "/renderer/raytracingMotion/enabled": True,
+            "/renderer/raytracingMotion/enableHydraEngineMasking": True,
+            "/renderer/raytracingMotion/enabledForHydraEngines": "0",
+        }
+        s = carb.settings.get_settings()
+        applied = []
+        for key, value in settings.items():
+            try:
+                if isinstance(value, bool):
+                    s.set_bool(key, value)
+                else:
+                    s.set_string(key, value)
+                applied.append(key)
+            except Exception as e:
+                carb.log_warn(f"[Extension] Could not set {key}={value}: {e}")
+        carb.log_info(f"[Extension] sensor motion BVH enabled; applied {len(applied)} RTX settings")
 
     async def _deferred_auto_play(self):
         """Wait for the USD stage to be fully ready, then start playback."""

@@ -117,7 +117,8 @@ class Animal:
 
         # ROS pose publisher (static prop -> republished at a low fixed rate so
         # late-joining subscribers still receive the pose). Mirrors Drone.
-        self.ros_topic_identifier = (ros_topic_identifier or prefix).split("/")[-1].lower()
+        identifier = ros_topic_identifier or prefix
+        self.ros_topic_identifier = str(identifier).strip("/").lower()
         self._publish_pose_ros = bool(publish_pose_ros)
         self._pose_frame_id = pose_frame_id
         self._pose_publish_period = 1.0 / max(float(pose_publish_hz), 1e-3)

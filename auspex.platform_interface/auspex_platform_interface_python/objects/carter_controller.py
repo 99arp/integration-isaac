@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Iterable, Optional, Sequence
 
 import numpy as np
@@ -21,6 +22,7 @@ class SimpleCarterController:
 	_ROS_PUBLISH_PERIOD_S: float = 1.0 / 10.0
 	# Re-route the current leg this often so detours track agents that have moved.
 	_REROUTE_PERIOD_S: float = 0.5
+	_PROGRESS_LOG_PERIOD_S: float = 1.0
 
 	def __init__(
 		self,
@@ -40,6 +42,9 @@ class SimpleCarterController:
 		self._goals: list[np.ndarray] = []
 		self._goal_idx: int = 0
 		self._active_goal: Optional[np.ndarray] = None
+		self._goal_start: Optional[np.ndarray] = None
+		self._goal_total_distance: float = 0.0
+		self._progress_log_accum: float = 0.0
 		self._loop_enabled: bool = False
 		self._speed: float = self._default_speed
 		self._queue: list[tuple[np.ndarray, float]] = []
@@ -47,7 +52,8 @@ class SimpleCarterController:
 	def initialize(self, robot) -> None:
 		self._robot = robot
 		self._agent_name = self._robot.ros_topic_identifier
-		self._node = rclpy.create_node(f"carter_controller_{self._robot.ros_topic_identifier}")
+		node_suffix = re.sub(r"[^0-9A-Za-z_]", "_", self._robot.ros_topic_identifier)
+		self._node = rclpy.create_node(f"carter_controller_{node_suffix}")
 		self.pose_publisher = self._node.create_publisher(PoseStamped, f"/{self._robot.ros_topic_identifier}/pose", 10)
 		self.target_subscriber = self._node.create_subscription(Float32MultiArray, f"/{self._robot.ros_topic_identifier}/set_target", self.target_callback, 10)
 		warn(
@@ -72,6 +78,10 @@ class SimpleCarterController:
 		self._goals = [np.array(pos, dtype=float) for pos in positions]
 		self._loop_enabled = bool(loop)
 		self._goal_idx = 0
+		warn(
+			f"[SimpleCarterController] {self._agent_name}: "
+			f"set {len(self._goals)} goal(s), speed={self._speed:.2f}"
+		)
 
 	def enqueue_targets(
 		self,
@@ -88,9 +98,14 @@ class SimpleCarterController:
 		self._goals = []
 		self._goal_idx = 0
 		self._active_goal = None
+		self._goal_start = None
+		self._goal_total_distance = 0.0
+		self._progress_log_accum = 0.0
 		self._reroute_accum = 0.0
 		self._loop_enabled = False
 		self._speed = self._default_speed
+		if self._robot is not None:
+			self._robot.clear_target_position(stop=True)
 
 	def _next_goal(self) -> Optional[np.ndarray]:
 		if self._goal_idx >= len(self._goals):
@@ -107,11 +122,24 @@ class SimpleCarterController:
 		goal = self._next_goal()
 		if goal is None:
 			self._active_goal = None
+			self._goal_start = None
+			self._goal_total_distance = 0.0
 			return False
+		current = self._robot.get_position()
 		self._active_goal = goal
-		return self._route_active()
+		self._goal_start = current
+		self._goal_total_distance = float(np.linalg.norm((goal - current)[:2]))
+		self._progress_log_accum = self._PROGRESS_LOG_PERIOD_S
+		warn(
+			f"[SimpleCarterController] {self._agent_name}: "
+			f"active goal {self._goal_idx}/{len(self._goals)} "
+			f"from=({current[0]:.2f}, {current[1]:.2f}, {current[2]:.2f}) "
+			f"to=({goal[0]:.2f}, {goal[1]:.2f}, {goal[2]:.2f}) "
+			f"distance={self._goal_total_distance:.2f}"
+		)
+		return self._route_active(log_route=True)
 
-	def _route_active(self) -> bool:
+	def _route_active(self, *, log_route: bool = False) -> bool:
 		"""(Re)route the current active goal around trees and other agents."""
 		if self._active_goal is None:
 			return False
@@ -121,7 +149,35 @@ class SimpleCarterController:
 		)
 		self._queue = [(np.array(p, dtype=float), self._speed) for p in points]
 		self._reroute_accum = 0.0
+		if log_route and self._queue:
+			warn(
+				f"[SimpleCarterController] {self._agent_name}: "
+				f"route has {len(self._queue)} waypoint(s); "
+				f"next=({self._queue[0][0][0]:.2f}, {self._queue[0][0][1]:.2f}, {self._queue[0][0][2]:.2f})"
+			)
 		return bool(self._queue)
+
+	def _log_progress(self, current: np.ndarray, target: np.ndarray, speed: float, dt: float) -> None:
+		if self._active_goal is None:
+			return
+		self._progress_log_accum += max(0.0, float(dt))
+		if self._progress_log_accum < self._PROGRESS_LOG_PERIOD_S:
+			return
+		self._progress_log_accum = 0.0
+
+		remaining = float(np.linalg.norm((self._active_goal - current)[:2]))
+		total = max(self._goal_total_distance, 1e-6)
+		progress = float(np.clip((1.0 - remaining / total) * 100.0, 0.0, 100.0))
+		traveled = max(0.0, self._goal_total_distance - remaining)
+		next_remaining = float(np.linalg.norm((target - current)[:2]))
+		warn(
+			f"[SimpleCarterController] {self._agent_name}: "
+			f"progress={progress:.1f}% traveled={traveled:.2f}/{self._goal_total_distance:.2f} "
+			f"remaining={remaining:.2f} current=({current[0]:.2f}, {current[1]:.2f}) "
+			f"goal=({self._active_goal[0]:.2f}, {self._active_goal[1]:.2f}) "
+			f"next=({target[0]:.2f}, {target[1]:.2f}) "
+			f"next_remaining={next_remaining:.2f} queue={len(self._queue)} speed={speed:.2f}"
+		)
 
 	def update(self, dt: float) -> None:
 		if self._robot is None:
@@ -145,6 +201,7 @@ class SimpleCarterController:
 			self.pose_publisher.publish(msg)
 
 		if not self._queue and not self._refill_queue():
+			self._robot.clear_target_position(stop=True)
 			return
 
 		# Re-route the active leg periodically so detours follow agents that moved.
@@ -159,9 +216,11 @@ class SimpleCarterController:
 		if np.linalg.norm(target - current) < 0.2:
 			self._queue.pop(0)
 			if not self._queue and not self._refill_queue():
+				self._robot.clear_target_position(stop=True)
 				return
 			target, speed = self._queue[0]
 
+		self._log_progress(current, target, speed, dt)
 		self._robot.set_target_position(target.tolist(), speed=speed)
 
 	def target_callback(self, msg: Float32MultiArray) -> None:
@@ -172,6 +231,9 @@ class SimpleCarterController:
 		# Accept one or more XYZ points: a single goal or a pre-planned path.
 		count = len(data) // 3
 		points = [data[i * 3 : i * 3 + 3] for i in range(count)]
-		warn(f"Received {count} target point(s) for carter {self._robot.ros_topic_identifier}")
+		warn(
+			f"Received {count} target point(s) for carter {self._robot.ros_topic_identifier}: "
+			f"{points}"
+		)
 		# External ROS targets override the scripted patrol; each leg still routes.
 		self.set_targets(points, loop=False)

@@ -17,6 +17,7 @@ class SpawnContext:
     info: Callable[[str], None]
     geo_converter: Optional[TerrainGeoConverter] = field(default=None)
     glades: tuple[Any, ...] = field(default_factory=tuple)
+    runtime: bool = False
     _glade_spawn_counts: Dict[int, int] = field(default_factory=dict)
     _next_glade_index: int = 0
 

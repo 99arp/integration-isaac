@@ -105,6 +105,7 @@ class ForestConfig:
     shrubs_prototype_root: str = "ShrubPrototypes"
     shrubs_instancer_path: str = "ShrubInstancer"
     shrubs_scale_multiplier: float = 1.0
+    shrubs_remove_collision: bool = False
     debris_models: List[str] = field(default_factory=list)
     debris_cluster_density_per_m2: float = 0.0006
     debris_cluster_radius_m: float = 2.0
@@ -374,6 +375,9 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
         shrubs_prototype_root=d.get("shrubs_prototype_root", "ShrubPrototypes"),
         shrubs_instancer_path=d.get("shrubs_instancer_path", "ShrubInstancer"),
         shrubs_scale_multiplier=float(d.get("shrubs_scale_multiplier", 1.0)),
+        shrubs_remove_collision=bool(
+            d.get("shrubs_remove_collision", d.get("grass_remove_collision", False))
+        ),
         debris_models=d.get("debris_models", []),
         debris_cluster_density_per_m2=float(d.get("debris_cluster_density_per_m2", 0.0006)),
         debris_cluster_radius_m=float(d.get("debris_cluster_radius_m", 2.0)),

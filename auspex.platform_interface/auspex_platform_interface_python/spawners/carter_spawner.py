@@ -1,5 +1,7 @@
 from pxr import Sdf
 
+import omni.kit.app
+
 from .base import BaseSpawner
 from ..objects.carter import CarterRobot
 from ..objects.carter_controller import SimpleCarterController
@@ -44,11 +46,25 @@ class CarterSpawner(BaseSpawner):
             )
             yaw = carter_cfg.get('init_yaw', 0.0)
             usd_path = carter_cfg.get('usd_path')
+            targets = carter_cfg.get('targets')
+            targets_gps = carter_cfg.get('targets_gps')
+            control_mode = str(carter_cfg.get('control_mode', 'waypoint')).strip().lower()
+            use_waypoint_controller = control_mode in {'waypoint', 'local', 'internal'}
+            if control_mode == 'ros2' and (targets or targets_gps):
+                ctx.warn(
+                    f"[CarterSpawner] {stage_prefix}: targets were provided with "
+                    "control_mode=ros2; switching to waypoint controller"
+                )
+                use_waypoint_controller = True
 
-            controller = SimpleCarterController(
-                default_speed=carter_cfg.get('speed', 1.0),
-                clearance_m=float(carter_cfg.get('clearance_m', 0.7)),
-                agent_radius_m=float(carter_cfg.get('agent_radius_m', 0.5)),
+            controller = (
+                SimpleCarterController(
+                    default_speed=carter_cfg.get('speed', 1.0),
+                    clearance_m=float(carter_cfg.get('clearance_m', 0.7)),
+                    agent_radius_m=float(carter_cfg.get('agent_radius_m', 0.5)),
+                )
+                if use_waypoint_controller
+                else None
             )
             robot = CarterRobot(
                 stage_prefix=stage_prefix,
@@ -60,11 +76,22 @@ class CarterSpawner(BaseSpawner):
                 max_angular_speed=carter_cfg.get('max_angular_speed', 2.0),
                 arrival_tolerance=carter_cfg.get('arrival_tolerance', 0.2),
                 startup_settle_time_s=carter_cfg.get('startup_settle_time_s', 1.0),
+                enable_local_control=use_waypoint_controller,
+                drive_backend=carter_cfg.get('drive_backend', 'cmd_vel'),
+                cmd_vel_topic=carter_cfg.get('cmd_vel_topic', '/cmd_vel'),
+                ros_namespace=carter_cfg.get('ros_namespace'),
+                ros_topic_identifier=carter_cfg.get('ros_topic_identifier'),
+                lidar_far_range_m=carter_cfg.get(
+                    'lidar_far_range_m',
+                    carter_cfg.get(
+                        'carter_lidar_far_range_m',
+                        carter_cfg.get('LidarFarRangeM', carter_cfg.get('far_range_m', 5.0)),
+                    ),
+                ),
+                lidar_full_scan=carter_cfg.get('lidar_full_scan', True),
             )
             self.spawned.append(robot)
 
-            targets = carter_cfg.get('targets')
-            targets_gps = carter_cfg.get('targets_gps')
             if targets_gps and ctx.geo_converter is not None:
                 try:
                     targets = ctx.gps_targets_to_local(
@@ -76,15 +103,28 @@ class CarterSpawner(BaseSpawner):
             if targets:
                 loop = bool(carter_cfg.get('loop', True))
                 speed = carter_cfg.get('speed', 1.0)
-                controller.set_targets(targets, loop=loop, speed=speed)
+                if controller is not None:
+                    controller.set_targets(targets, loop=loop, speed=speed)
+                else:
+                    ctx.warn(
+                        f"[CarterSpawner] {stage_prefix}: ignoring targets because "
+                        "native ROS2 control is active"
+                    )
 
         self._save_spawned_paths([getattr(r, '_prim_path', '') for r in self.spawned if getattr(r, '_prim_path', None)])
-        await ctx.world.reset_async()
+        if getattr(ctx, "runtime", False):
+            await omni.kit.app.get_app().next_update_async()
+        else:
+            await ctx.world.reset_async()
 
     def clear(self, ctx):
         for robot in self.spawned:
             prim_path = getattr(robot, '_prim_path', None)
             if prim_path:
+                try:
+                    robot.shutdown()
+                except Exception:
+                    pass
                 try:
                     cb_update = f"{prim_path}/update"
                     if ctx.world.physics_callback_exists(cb_update):

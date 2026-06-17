@@ -1,5 +1,7 @@
 from pxr import Sdf
 
+import omni.kit.app
+
 from .base import BaseSpawner
 from ..objects.people import Person
 from ..objects.people_controller import SimplePeopleController
@@ -45,6 +47,7 @@ class PeopleSpawner(BaseSpawner):
                 init_pos=position,
                 init_yaw=person_cfg.get("init_yaw", 0.0),
                 controller=controller,
+                ros_topic_identifier=person_cfg.get("ros_topic_identifier"),
             )
             self.spawned.append(person)
 
@@ -64,7 +67,10 @@ class PeopleSpawner(BaseSpawner):
                 controller.set_targets(targets, loop=loop, speed=speed)
 
         self._save_spawned_paths([getattr(p, "_stage_prefix", "") for p in self.spawned if getattr(p, "_stage_prefix", None)])
-        await ctx.world.reset_async()
+        if getattr(ctx, "runtime", False):
+            await omni.kit.app.get_app().next_update_async()
+        else:
+            await ctx.world.reset_async()
 
     def clear(self, ctx):
         for person in self.spawned:

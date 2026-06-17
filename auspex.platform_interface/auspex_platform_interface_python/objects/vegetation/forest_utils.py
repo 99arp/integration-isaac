@@ -84,23 +84,66 @@ def compute_proto_scale(stage_mpu_val: float, asset_url: str,
     return float(units_scale * corr)
 
 
-def remove_collision_recursive(root_prim: Usd.Prim) -> None:
+def _remove_collision_apis(prim: Usd.Prim) -> int:
+    removed = 0
+    for api in (
+        UsdPhysics.RigidBodyAPI,
+        PhysxSchema.PhysxRigidBodyAPI,
+        UsdPhysics.CollisionAPI,
+        PhysxSchema.PhysxCollisionAPI,
+    ):
+        try:
+            if prim.HasAPI(api):
+                prim.RemoveAPI(api)
+                removed += 1
+        except Exception:
+            pass
+    if prim.IsA(UsdGeom.Mesh):
+        for api in (
+            UsdPhysics.MeshCollisionAPI,
+            PhysxSchema.PhysxConvexHullCollisionAPI,
+            PhysxSchema.PhysxConvexDecompositionCollisionAPI,
+            PhysxSchema.PhysxTriangleMeshSimplificationCollisionAPI,
+            PhysxSchema.PhysxTriangleMeshCollisionAPI,
+        ):
+            try:
+                if prim.HasAPI(api):
+                    prim.RemoveAPI(api)
+                    removed += 1
+            except Exception:
+                pass
+    return removed
+
+
+def remove_collision_recursive(root_prim: Usd.Prim) -> int:
+    """Disable authored physics collision on a composed asset subtree.
+
+    Referenced vegetation assets often bring collision schemas in through their
+    payloads. Author a local disabled-collision opinion on every prim so nested
+    collision meshes cannot survive through composition or later loading.
+    """
+    changed = 0
     for prim in Usd.PrimRange(root_prim):
-        if prim.HasAPI(UsdPhysics.CollisionAPI):
-            prim.RemoveAPI(UsdPhysics.CollisionAPI)
-        if prim.HasAPI(PhysxSchema.PhysxCollisionAPI):
-            prim.RemoveAPI(PhysxSchema.PhysxCollisionAPI)
-        if prim.IsA(UsdGeom.Mesh):
-            if prim.HasAPI(UsdPhysics.MeshCollisionAPI):
-                prim.RemoveAPI(UsdPhysics.MeshCollisionAPI)
-            if prim.HasAPI(PhysxSchema.PhysxConvexHullCollisionAPI):
-                prim.RemoveAPI(PhysxSchema.PhysxConvexHullCollisionAPI)
-            if prim.HasAPI(PhysxSchema.PhysxConvexDecompositionCollisionAPI):
-                prim.RemoveAPI(PhysxSchema.PhysxConvexDecompositionCollisionAPI)
-            if prim.HasAPI(PhysxSchema.PhysxTriangleMeshSimplificationCollisionAPI):
-                prim.RemoveAPI(PhysxSchema.PhysxTriangleMeshSimplificationCollisionAPI)
-            if prim.HasAPI(PhysxSchema.PhysxTriangleMeshCollisionAPI):
-                prim.RemoveAPI(PhysxSchema.PhysxTriangleMeshCollisionAPI)
+        changed += _remove_collision_apis(prim)
+        try:
+            prim.CreateAttribute("physics:collisionEnabled", Sdf.ValueTypeNames.Bool, custom=False).Set(False)
+            changed += 1
+        except Exception:
+            pass
+    return changed
+
+
+def remove_instancer_collision(stage: Usd.Stage, instancer_path: str, proto_paths: List[str]) -> int:
+    """Remove physics APIs from a PointInstancer and all of its prototypes."""
+    changed = 0
+    for path in [instancer_path] + list(proto_paths or []):
+        if not path:
+            continue
+        prim = stage.GetPrimAtPath(path)
+        if prim and prim.IsValid():
+            changed += remove_collision_recursive(prim)
+    warn(f"[Forest] disabled collision on instancer/prototypes: {instancer_path} changed={changed}")
+    return changed
 
 
 def define_prototypes(stage: Usd.Stage, root_path: str, assets: Tuple[str, ...],
@@ -120,8 +163,6 @@ def define_prototypes(stage: Usd.Stage, root_path: str, assets: Tuple[str, ...],
 
         prim.GetPayloads().AddPayload(asset)   # <-- key change
         prim.Load()                            # <-- ensure it loads now
-        if not collision_enabled:
-            remove_collision_recursive(prim)
         s = compute_proto_scale(stage_mpu_val, asset, height_range_m=None) * float(scale_multiplier)
         xformable = UsdGeom.Xformable(prim)
         scale_op = None
@@ -138,6 +179,13 @@ def define_prototypes(stage: Usd.Stage, root_path: str, assets: Tuple[str, ...],
         proto_paths.append(p)
 
     stage.Load(Sdf.Path(root_path))            # belt + suspenders
+    if not collision_enabled:
+        disabled_count = 0
+        for p in proto_paths:
+            prim = stage.GetPrimAtPath(p)
+            if prim and prim.IsValid():
+                disabled_count += remove_collision_recursive(prim)
+        warn(f"[Forest] disabled collision on {disabled_count} prototype prims under {root_path}")
     return proto_paths
 
 

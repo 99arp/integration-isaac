@@ -12,6 +12,7 @@ from .forest_utils import (
     mask_glades,
     mask_min_spacing_cell,
     mesh_tris_world,
+    remove_instancer_collision,
     remove_collision_recursive,
 )
 from ...utils.terminal_logger import warn
@@ -154,6 +155,8 @@ def _spawn_with_models(
         random_yaw=random_yaw,
         proto_indices=proto_idx,
     )
+    if not collision_enabled:
+        remove_instancer_collision(stage, inst_path, proto_paths)
     return inst_path, proto_paths, proto_idx
 
 
@@ -489,6 +492,7 @@ class Forest:
                             random_yaw=cfg.shrubs_random_yaw,
                             balance_indices=True,
                             scale_multiplier=cfg.shrubs_scale_multiplier,
+                            collision_enabled=not cfg.shrubs_remove_collision,
                         )
                         _log_proto_counts("shrubs", proto_idx, proto_paths)
                         warn(f"[Forest] spawned {len(P_shrub)}/{target_shrubs} shrubs at {inst_path}")

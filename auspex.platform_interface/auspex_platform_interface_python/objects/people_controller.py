@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Iterable, Optional, Sequence
 
 import numpy as np
@@ -54,7 +55,8 @@ class SimplePeopleController(PersonController):
 	def initialize(self, person) -> None:
 		self._person = person
 		self._agent_name = self._person.ros_topic_identifier
-		self._node = rclpy.create_node(f"people_controller_{self._person.ros_topic_identifier}")
+		node_suffix = re.sub(r"[^0-9A-Za-z_]", "_", self._person.ros_topic_identifier)
+		self._node = rclpy.create_node(f"people_controller_{node_suffix}")
 		self.pose_publisher = self._node.create_publisher(PoseStamped, f"/{self._person.ros_topic_identifier}/pose", 10)
 		self.target_subscriber = self._node.create_subscription(Float32MultiArray, f"/{self._person.ros_topic_identifier}/set_target", self.target_callback, 10)
 		warn(

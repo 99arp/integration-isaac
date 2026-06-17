@@ -25,6 +25,13 @@ class StereoDepthCameraSensor(Sensor):
         self._camera_objects = camera_objects
         self._baseline_mm = baseline_mm
 
+    @staticmethod
+    def _positive_int(value, default: int) -> int:
+        try:
+            return max(1, int(value))
+        except Exception:
+            return max(1, int(default))
+
     async def attach(self) -> None:
         prim_path = f"{self._drone_prim}/body/{self._camera_name}"
         name = self._camera_name
@@ -40,7 +47,16 @@ class StereoDepthCameraSensor(Sensor):
             degrees=False,
         )
         freq = d.get("FPS", 10)
-        width, height = d.get("Width", 640), d.get("Height", 480)
+        width = self._positive_int(d.get("Width", 640), 640)
+        configured_height = self._positive_int(d.get("Height", 480), 480)
+        depth_layers = self._positive_int(
+            s.get(
+                "depth_layers",
+                s.get("DepthLayers", d.get("DepthLayers", d.get("depth_layers", 1))),
+            ),
+            1,
+        )
+        height = min(configured_height, depth_layers)
 
         # 1. Create depth sensor (it IS a Camera)
         cam = SingleViewDepthSensor(
@@ -74,7 +90,8 @@ class StereoDepthCameraSensor(Sensor):
                           s.get("ros2_topic_rgb") or f"/{name}/rgb")
 
         print(f"[StereoDepthCamera] '{name}' on {self._drone_prim} "
-              f"({width}x{height} @{freq}fps, baseline={self._baseline_mm}mm)")
+              f"({width}x{height} @{freq}fps, baseline={self._baseline_mm}mm, "
+              f"depth_layers={height})")
 
     def _publish_ros(self, render_product, step, frame_id, name, sensor_type, topic):
         rv = omni.syntheticdata.SyntheticData.convert_sensor_type_to_rendervar(

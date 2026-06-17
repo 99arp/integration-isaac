@@ -38,6 +38,8 @@ function(settings, terrain)
       targets_gps: targets,
       loop: settings.carter_loop_targets,
       speed: 1.0,
+      lidar_far_range_m: settings.carter_lidar_far_range_m,
+      lidar_full_scan: settings.carter_lidar_full_scan,
       min_clearance_m: 1.0,
       startup_settle_time_s: 1.0,
     };

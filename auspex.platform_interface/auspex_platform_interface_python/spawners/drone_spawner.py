@@ -1,6 +1,8 @@
 from .base import BaseSpawner
 from ..objects.drone import Drone
 
+import omni.kit.app
+
 
 class DroneSpawner(BaseSpawner):
     def __init__(self, drone_configs, px4_dir, terrain_config=None):
@@ -31,6 +33,7 @@ class DroneSpawner(BaseSpawner):
             return
 
         ctx.warn(f"Spawning {len(self._drone_configs)} drones")
+        new_drones = []
         for drone_cfg in self._drone_configs:
             cfg = dict(drone_cfg or {})
             position = self._resolve_position(cfg, ctx)
@@ -60,11 +63,15 @@ class DroneSpawner(BaseSpawner):
                 drone_config=cfg,
             )
             self.spawned.append(drone)
+            new_drones.append(drone)
         self._save_spawned_paths([d._drone_prim for d in self.spawned])
-        await ctx.world.reset_async()
+        if getattr(ctx, "runtime", False):
+            await omni.kit.app.get_app().next_update_async()
+        else:
+            await ctx.world.reset_async()
 
-        # Attach sensors AFTER world reset so render products are ready
-        for drone in self.spawned:
+        # Attach sensors after reset/next update so render products are ready.
+        for drone in new_drones:
             try:
                 await drone.attach_sensors_async()
             except Exception as e:
