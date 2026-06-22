@@ -30,8 +30,8 @@ function(settings)
       {
         name: "GroundAggExposed",
         path: "/World/Looks/GroundAggExposed",
-        mdl_url: "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/Base/Natural/Grass_Winter.mdl",
-        sub_id: "Grass_Winter",
+        mdl_url: "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/Base/Natural/Grass_Countryside.mdl",
+        sub_id: "Grass_Countryside",
       },
       {
         name: "GroundAggSlightMoss",

@@ -1,4 +1,5 @@
 import asyncio
+import time
 from pathlib import Path
 from .utils.terminal_logger import warn, info
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
@@ -11,7 +12,7 @@ from .spawners.animal_spawner import AnimalSpawner
 from .spawners.generic_object_spawner import GenericObjectSpawner
 from .spawners.context import SpawnContext
 from .utils.log_viewer import LogViewer
-from .objects.vegetation import Forest
+from .objects.vegetation import Forest, find_broken_pointinstancers
 from .core.default_scene_manager import DefaultSceneManager
 from .core.geo_ref import GeoRefConfig, TerrainGeoConverter
 from .core.agent_registry import clear_agent_registry
@@ -33,6 +34,7 @@ from .world_manager import WorldManagerRosNode
 import rclpy
 import omni.kit.app
 import omni.usd
+from pxr import Sdf, Usd, UsdGeom
 
 
 class NormalSpawner:
@@ -63,7 +65,7 @@ class NormalSpawner:
         self._drone_spawner = DroneSpawner(self._drone_configs, self._px4_dir, self._terrain_config)
         self._default_scene_manager = DefaultSceneManager(config_loader=self.config)
         scene_cache_cfg = self.config.get("scene_cache", {}) or {}
-        cache_enabled = bool(scene_cache_cfg.get("enabled", True))
+        cache_enabled = bool(scene_cache_cfg.get("enabled", False))
         scene_cache_dir = scene_cache_cfg.get("dir")
         if not scene_cache_dir:
             temp_output_dir = self._terrain_config.get("temp_output_dir")
@@ -137,19 +139,40 @@ class NormalSpawner:
         info(f"[Spawner] Scene cache cleared ({removed} file(s)). Rebuild forced on next play.")
         return removed
 
-    async def ensure_scene_ready(self) -> None:
+    async def ensure_scene_ready(self, timeout_s: float = 180.0) -> None:
         if self._scene_ready:
             return
 
-        if self._play_task is not None and not self._play_task.done():
-            await self._play_task
+        # Runtime spawn requests (e.g. /world_manager/add) can arrive before the
+        # auto-play scene build has finished. Failing the batch once here silently
+        # drops drones/carters (and skips launch_for_drone) with no retry, so
+        # instead wait for the scene to become ready: share an in-flight build if
+        # there is one, otherwise drive a build ourselves and let concurrent
+        # callers await the same task.
+        deadline = time.monotonic() + timeout_s
+        waited = False
+        while not self._scene_ready:
+            task = self._play_task
+            if task is not None and task is not asyncio.current_task() and not task.done():
+                try:
+                    await task
+                except Exception:
+                    pass
+            else:
+                self._play_task = asyncio.ensure_future(self._on_play_async())
+                try:
+                    await self._play_task
+                except Exception:
+                    pass
+
             if self._scene_ready:
                 return
-
-        self._play_task = asyncio.current_task()
-        await self._on_play_async()
-        if not self._scene_ready:
-            raise RuntimeError("scene did not become ready for runtime spawning")
+            if time.monotonic() >= deadline:
+                raise RuntimeError("scene did not become ready for runtime spawning")
+            if not waited:
+                warn("[Spawner] scene not ready yet; runtime spawn waiting for scene build...")
+                waited = True
+            await asyncio.sleep(0.5)
 
     def runtime_spawn_context(self) -> SpawnContext:
         ctx = self._ctx or self._build_ctx()
@@ -201,7 +224,10 @@ class NormalSpawner:
             self._set_global_gps_origin()
             self._clear_spawned_agents()
             await self._spawn_scene_objects(used_cache)
+            await self._wait_for_world_ready_barrier()
             self._scene_ready = True
+            if self._world_manager is not None:
+                self._world_manager.advertise_ready()
 
         except Exception as e:
             warn(f"Spawner PLAY failed: {e}")
@@ -247,6 +273,157 @@ class NormalSpawner:
             await app.next_update_async()
         warn("[Spawner] Stage not ready after 20 frames; proceeding anyway")
 
+    async def _wait_for_world_ready_barrier(self) -> None:
+        ready_cfg = self.config.get("world_ready", {}) or {}
+        timeout_s = float(ready_cfg.get("timeout_s", ready_cfg.get("timeout_sec", 300.0)))
+        quiet_frames = max(1, int(ready_cfg.get("quiet_frames", 12)))
+        terrain_path = self._terrain_config.get("prim_path", self._terrain_config.get("terrain_path", "/World/Terrain"))
+
+        self._request_scene_load(terrain_path)
+        self._request_scene_load(self._forest_root_path())
+
+        app = omni.kit.app.get_app()
+        deadline = time.monotonic() + timeout_s
+        quiet = 0
+        last_reason = ""
+        info(
+            f"[Spawner] Waiting for world-ready barrier: terrain={terrain_path}, "
+            f"forest={self._forest_root_path() or 'disabled'}, quiet_frames={quiet_frames}"
+        )
+        while time.monotonic() < deadline:
+            reason = self._world_ready_blocker(terrain_path)
+            if not reason:
+                quiet += 1
+                if quiet >= quiet_frames:
+                    info("[Spawner] World-ready barrier passed: terrain/forest assets are loaded and stable")
+                    return
+            else:
+                quiet = 0
+                if reason != last_reason:
+                    info(f"[Spawner] World-ready barrier waiting: {reason}")
+                    last_reason = reason
+            await app.next_update_async()
+
+        raise RuntimeError(f"world-ready barrier timed out after {timeout_s:.0f}s: {last_reason or 'unknown blocker'}")
+
+    def _request_scene_load(self, prim_path: str | None) -> None:
+        if not prim_path:
+            return
+        stage = omni.usd.get_context().get_stage()
+        if stage is None:
+            return
+        try:
+            stage.Load(Sdf.Path(str(prim_path)))
+        except Exception:
+            pass
+
+    def _stage_pending_loads(self) -> int:
+        try:
+            status = omni.usd.get_context().get_stage_loading_status()
+            return max(0, int(status[2]))
+        except Exception:
+            return 0
+
+    def _forest_root_path(self) -> str | None:
+        cfg = self._forest_config or {}
+        if cfg.get("type") != "forest":
+            return None
+        root_path = str(cfg.get("root_path") or "").strip()
+        return root_path.rstrip("/") if root_path else None
+
+    def _forest_canopy_required(self) -> bool:
+        cfg = self._forest_config or {}
+        try:
+            return (
+                bool(cfg.get("tree_models"))
+                and float(cfg.get("canopy_density_per_m2", 0.02)) > 0.0
+                and int(cfg.get("canopy_max_instances", 10_000)) > 0
+            )
+        except Exception:
+            return False
+
+    def _forest_canopy_instancer_path(self, forest_root: str) -> str:
+        instancer_path = str((self._forest_config or {}).get("instancer_path", "Instancer") or "Instancer")
+        return f"{forest_root.rstrip('/')}/{instancer_path.strip('/')}"
+
+    def _world_ready_blocker(self, terrain_path: str) -> str:
+        stage = omni.usd.get_context().get_stage()
+        if stage is None:
+            return "USD stage missing"
+        if not self._active_stage_has_terrain(terrain_path):
+            return f"terrain prim missing or inactive: {terrain_path}"
+
+        pending = self._stage_pending_loads()
+        if pending > 0:
+            return f"USD assets still loading ({pending} pending)"
+
+        forest_root = self._forest_root_path()
+        if forest_root:
+            reason = self._forest_ready_blocker(stage, forest_root)
+            if reason:
+                return reason
+
+        return ""
+
+    def _forest_ready_blocker(self, stage, forest_root: str) -> str:
+        root = stage.GetPrimAtPath(forest_root)
+        if not root or not root.IsValid() or not root.IsActive():
+            if self._forest_canopy_required():
+                return f"forest root missing or inactive: {forest_root}"
+            return ""
+
+        broken = find_broken_pointinstancers(stage, prefix=forest_root)
+        if broken:
+            return f"forest point instancers have no prototypes: {broken[:3]}"
+
+        instancers = []
+        for prim in Usd.PrimRange(root):
+            if prim.IsA(UsdGeom.PointInstancer):
+                instancers.append(prim)
+
+        if self._forest_canopy_required():
+            canopy_path = self._forest_canopy_instancer_path(forest_root)
+            canopy = stage.GetPrimAtPath(canopy_path)
+            if not canopy or not canopy.IsValid() or not canopy.IsA(UsdGeom.PointInstancer):
+                return f"canopy tree instancer missing: {canopy_path}"
+
+        for prim in instancers:
+            reason = self._point_instancer_blocker(prim)
+            if reason:
+                return reason
+
+        if self._forest_canopy_required() and not instancers:
+            return f"forest has no point instancers under {forest_root}"
+        return ""
+
+    def _usd_attr_values(self, attr) -> list:
+        try:
+            value = attr.Get()
+        except Exception:
+            return []
+        if value is None:
+            return []
+        return list(value)
+
+    def _point_instancer_blocker(self, prim) -> str:
+        pi = UsdGeom.PointInstancer(prim)
+        targets = list(pi.GetPrototypesRel().GetTargets() or [])
+        indices = self._usd_attr_values(pi.GetProtoIndicesAttr())
+        positions = self._usd_attr_values(pi.GetPositionsAttr())
+
+        if positions and not targets:
+            return f"{prim.GetPath()} has instances but no prototypes"
+        if indices and not targets:
+            return f"{prim.GetPath()} has proto indices but no prototypes"
+        if indices and max(int(i) for i in indices) >= len(targets):
+            return f"{prim.GetPath()} has proto index outside prototype list"
+
+        for target in targets:
+            proto = prim.GetStage().GetPrimAtPath(target)
+            if not proto or not proto.IsValid() or not proto.IsActive():
+                return f"{prim.GetPath()} prototype target not active: {target}"
+        return ""
+
     def _apply_physics_settings(self) -> None:
         # Apply physics timestep to the PhysX scene (matches Pegasus world physics_dt)
         physics_hz = float(self.config.get("physics_hz", 60))
@@ -272,7 +449,7 @@ class NormalSpawner:
         try:
             ensure_terrain_collider(terrain_path=terrain_path)
         except Exception as e:
-            warn(f"[Spawner] terrain collider setup failed: {e}")
+            raise RuntimeError(f"terrain collider setup failed: {e}") from e
         await omni.kit.app.get_app().next_update_async()
         # cook colliders
         await self.pegasus_interface.world.reset_async()
@@ -349,17 +526,24 @@ class NormalSpawner:
 
     async def _load_scene_with_cache(self) -> bool:
         used_cache = False
+        terrain_path = self._terrain_config.get("prim_path", self._terrain_config.get("terrain_path", "/World/Terrain"))
         if self._scene_cache.enabled and not self._force_rebuild and self._scene_cache.exists():
             try:
                 if self._scene_cache_is_valid():
                     info(f"[Spawner] Loading cached scene: {self._scene_cache.usd_path}")
                     self._default_scene_manager.load_cached_scene(str(self._scene_cache.usd_path))
+                    await self._wait_for_active_terrain(terrain_path)
                     used_cache = True
             except Exception as e:
                 warn(f"[Spawner] Failed to load cached scene: {e}")
+                try:
+                    self._scene_cache.clear()
+                except Exception:
+                    pass
         if not used_cache:
             self._default_scene_manager.load_gps_scene(config=self._terrain_config)
             self._force_rebuild = False
+            await self._wait_for_active_terrain(terrain_path)
         await omni.kit.app.get_app().next_update_async()
         return used_cache
 
@@ -367,6 +551,10 @@ class NormalSpawner:
         if used_cache or not self._scene_cache.enabled:
             return
         try:
+            terrain_path = self._terrain_config.get("prim_path", self._terrain_config.get("terrain_path", "/World/Terrain"))
+            if not self._active_stage_has_terrain(terrain_path):
+                warn(f"[Spawner] Scene cache save skipped: active stage missing terrain prim {terrain_path}")
+                return
             self._scene_cache.ensure_dir()
             self._default_scene_manager.save_stage_flattened(
                 str(self._scene_cache.usd_path)
@@ -419,6 +607,10 @@ class NormalSpawner:
         try:
             if not self._scene_cache.exists():
                 return False
+            terrain_path = (self._terrain_config or {}).get("prim_path", "/World/Terrain")
+            if not self._cached_stage_has_terrain(terrain_path):
+                info(f"[Spawner] Scene cache ignored: missing terrain prim {terrain_path}.")
+                return False
             if bool((self._terrain_config or {}).get("ignore_heightmap", False)):
                 return True
             dem_path = self._dem_cache_path()
@@ -437,6 +629,28 @@ class NormalSpawner:
             warn(f"[Spawner] Scene cache validation failed: {exc}")
             return False
         return True
+
+    def _cached_stage_has_terrain(self, terrain_path: str) -> bool:
+        stage = Usd.Stage.Open(str(self._scene_cache.usd_path))
+        if stage is None:
+            return False
+        prim = stage.GetPrimAtPath(terrain_path)
+        return bool(prim and prim.IsValid() and prim.IsActive())
+
+    def _active_stage_has_terrain(self, terrain_path: str) -> bool:
+        stage = omni.usd.get_context().get_stage()
+        if stage is None:
+            return False
+        prim = stage.GetPrimAtPath(terrain_path)
+        return bool(prim and prim.IsValid() and prim.IsActive())
+
+    async def _wait_for_active_terrain(self, terrain_path: str, frames: int = 60) -> None:
+        app = omni.kit.app.get_app()
+        for _ in range(max(1, int(frames))):
+            if self._active_stage_has_terrain(terrain_path):
+                return
+            await app.next_update_async()
+        raise RuntimeError(f"active stage missing terrain prim after scene load: {terrain_path}")
 
     def _build_ctx(self):
         geo_converter = self._build_geo_converter()

@@ -7,10 +7,19 @@ from typing import Callable
 
 import omni.kit.app
 
+from .drone_aero_manager import DroneAeroManager
+
 try:
     import rclpy
 except Exception:  # pragma: no cover - depends on Isaac/ROS runtime
     rclpy = None
+
+try:
+    from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
+except Exception:  # pragma: no cover - depends on ROS runtime
+    QoSDurabilityPolicy = None
+    QoSProfile = None
+    QoSReliabilityPolicy = None
 
 try:
     from simulation_interfaces.msg import Result as SimulationResult
@@ -28,8 +37,10 @@ except Exception:  # pragma: no cover - optional Isaac ROS interface package
     DeleteEntity = None
 
 try:
+    from std_msgs.msg import Bool as RosBool
     from std_msgs.msg import String as RosString
 except Exception:  # pragma: no cover - optional ROS interface package
+    RosBool = None
     RosString = None
 
 
@@ -57,8 +68,12 @@ class WorldManagerRosNode:
         self._legacy_spawn_service = None
         self._remove_service = None
         self._spawn_string_sub = None
+        self._ready_publisher = None
+        self._ready_topic_name = str(self._config.get("ready_topic", "/world_manager/ready"))
+        self._ready_advertised = False
         self._update_sub = None
         self._tasks: set[asyncio.Task] = set()
+        self._drone_aero_manager = DroneAeroManager(self._config.get("aero"), warn, info)
         self._spin_failed = False
 
     def start(self) -> None:
@@ -74,9 +89,11 @@ class WorldManagerRosNode:
         legacy_spawn_service_name = str(self._config.get("spawn_service", "/world_manager/spawn"))
         remove_service_name = str(self._config.get("remove_service", "/world_manager/remove"))
         topic_name = str(self._config.get("spawn_topic", "/world_manager/spawn_string"))
+        ready_topic_name = str(self._config.get("ready_topic", self._ready_topic_name))
         node_name = str(self._config.get("node_name", "world_manager"))
         try:
             self._node = rclpy.create_node(node_name)
+            self._ready_topic_name = ready_topic_name
             started = []
             if SpawnEntity is not None:
                 self._add_service = self._node.create_service(
@@ -129,12 +146,22 @@ class WorldManagerRosNode:
                 self.shutdown()
                 return
 
+            if RosBool is not None:
+                self._ready_publisher = self._node.create_publisher(
+                    RosBool,
+                    self._ready_topic_name,
+                    self._ready_qos_profile(),
+                )
+                started.append(f"{self._ready_topic_name} (std_msgs/msg/Bool readiness publisher)")
+            else:
+                self._warn("[WorldManager] std_msgs/msg/Bool is unavailable; ready topic disabled")
+
             update_stream = omni.kit.app.get_app().get_update_event_stream()
             self._update_sub = update_stream.create_subscription_to_pop(
                 self._on_update,
                 name="AuspexWorldManagerRosNode",
             )
-            self._info(f"[WorldManager] ROS world-manager ready: {', '.join(started)}")
+            self._info(f"[WorldManager] ROS world-manager entrypoints started: {', '.join(started)}")
         except Exception as exc:
             self._warn(f"[WorldManager] Failed to start ROS world-manager entrypoints: {exc}")
             self.shutdown()
@@ -146,6 +173,7 @@ class WorldManagerRosNode:
             except Exception:
                 pass
         self._tasks.clear()
+        self._drone_aero_manager.shutdown()
 
         if self._update_sub is not None:
             try:
@@ -164,6 +192,35 @@ class WorldManagerRosNode:
             self._legacy_spawn_service = None
             self._remove_service = None
             self._spawn_string_sub = None
+            self._ready_publisher = None
+            self._ready_advertised = False
+
+    def advertise_ready(self) -> None:
+        """Publish the late, latched world-ready signal after scene construction."""
+        if self._ready_advertised:
+            return
+        if self._ready_publisher is None or RosBool is None:
+            self._warn("[WorldManager] Cannot advertise world ready; ready publisher unavailable")
+            return
+
+        msg = RosBool()
+        msg.data = True
+        try:
+            self._ready_publisher.publish(msg)
+            self._ready_advertised = True
+            self._info(f"[WorldManager] World ready advertised on {self._ready_topic_name}")
+        except Exception as exc:
+            self._warn(f"[WorldManager] Failed to publish world ready: {exc}")
+
+    def _ready_qos_profile(self):
+        if QoSProfile is None or QoSDurabilityPolicy is None:
+            return 1
+
+        qos = QoSProfile(depth=1)
+        qos.durability = QoSDurabilityPolicy.TRANSIENT_LOCAL
+        if QoSReliabilityPolicy is not None:
+            qos.reliability = QoSReliabilityPolicy.RELIABLE
+        return qos
 
     def _on_update(self, _event) -> None:
         if self._node is None or rclpy is None or self._spin_failed:
@@ -357,9 +414,12 @@ class WorldManagerRosNode:
     async def _spawn_many(self, spawn_requests: list[tuple[str, dict]]) -> None:
         for spawn_type, spawn_config in spawn_requests:
             await self._runtime_spawner.spawn_runtime_config(spawn_type, spawn_config)
+            if spawn_type == "drones":
+                self._drone_aero_manager.launch_for_drone(spawn_config)
 
     async def _remove_one(self, entity: str) -> None:
         await self._runtime_spawner.remove_runtime_entity(entity)
+        self._drone_aero_manager.stop_for_entity(entity)
 
     def _on_task_done(self, task: asyncio.Task) -> None:
         self._tasks.discard(task)

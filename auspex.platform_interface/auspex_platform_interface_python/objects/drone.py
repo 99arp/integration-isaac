@@ -286,7 +286,8 @@ class Drone:
         carb.log_warn(f"Loading drone configuration for {self._drone_name}")
         drone_prim = self._drone_prim
         px4_config_def = drone_config.get("px4_mavlink_backend", {})
-        px4_autolaunch = px4_config_def.get("px4_autolaunch", True)
+        px4_autolaunch = bool(px4_config_def.get("px4_autolaunch", True))
+        vehicle_id = int(px4_config_def.get("vehicle_id", 1))
         # Per-drone PX4 log ZMQ port from config.jsonnet (px4_log_zmq_port)
         log_port = drone_config.get("px4_log_zmq_port")
         if log_port is None:
@@ -295,10 +296,38 @@ class Drone:
             )
 
         cfg = MultirotorConfig()
+
+        # Initialize per-drone LogPublisher if not provided by caller
+        if self._log_publisher is None and log_port is not None:
+            self._log_publisher = LogPublisher(port=log_port)
+
+        # Use configured PX4 dir; fall back to the instance-level px4_dir
+        launch_px4_dir = px4_config_def.get("px4_dir") or str(self._px4_dir)
+
+        backend_px4_autolaunch = px4_autolaunch
+        if px4_autolaunch:
+            carb.log_warn(
+                f"[Drone] {self._drone_name}: launching PX4 before AERO attach "
+                f"(vehicle_id={vehicle_id}, px4_dir={launch_px4_dir})"
+            )
+            self.px4_launch_tool = PX4LaunchToolMuxed(
+                px4_dir=launch_px4_dir,
+                vehicle_id=vehicle_id,
+                px4_model=self._pegasus.px4_default_airframe,
+                log_publisher=self._log_publisher,
+                stream=self._drone_name,
+            )
+            self.px4_launch_tool.launch_px4()
+            # PX4 is already owned by PX4LaunchToolMuxed; keep Pegasus from
+            # spawning a duplicate when the backend starts.
+            backend_px4_autolaunch = False
+        else:
+            self.px4_launch_tool = None
+
         px4_config = PX4MavlinkBackendConfig({
-            "vehicle_id": px4_config_def.get("vehicle_id", 1),
-            "px4_autolaunch": px4_autolaunch,
-            "px4_dir": px4_config_def.get("px4_dir", str(self._px4_dir)),
+            "vehicle_id": vehicle_id,
+            "px4_autolaunch": backend_px4_autolaunch,
+            "px4_dir": launch_px4_dir,
             "px4_vehicle_model": self._pegasus.px4_default_airframe,
             "enable_lockstep": px4_config_def.get("enable_lockstep", True),
             "num_rotors": px4_config_def.get("num_rotors", 4),
@@ -308,30 +337,7 @@ class Drone:
             "update_rate": px4_config_def.get("update_rate", 60.0),
         })
 
-        
-
-
-
         print(px4_config, "for drone", self._drone_name)
-
-        # Initialize per-drone LogPublisher if not provided by caller
-        if self._log_publisher is None and log_port is not None:
-            self._log_publisher = LogPublisher(port=log_port)
-
-        # Use configured PX4 dir; fall back to the instance-level px4_dir
-        launch_px4_dir = px4_config_def.get("px4_dir") or str(self._px4_dir)
-
-        if not px4_autolaunch:
-            self.px4_launch_tool = PX4LaunchToolMuxed(
-                px4_dir=launch_px4_dir,
-                vehicle_id=px4_config_def.get("vehicle_id", 1),
-                px4_model=self._pegasus.px4_default_airframe,
-                log_publisher=self._log_publisher,
-                stream=self._drone_name,
-            )
-            self.px4_launch_tool.launch_px4()
-        else:
-            self.px4_launch_tool = None
 
         # Use the Auspex-extended backend so we can intercept light commands
         light_cfg = drone_config.get("light")
@@ -351,7 +357,7 @@ class Drone:
         quad = Multirotor(
             stage_prefix=drone_prim,
             usd_file = ROBOTS["Iris"],
-            vehicle_id = px4_config_def["vehicle_id"],
+            vehicle_id = vehicle_id,
             init_pos = drone_config.get("position", [0.0, 0.0, 0.0]),
             init_orientation= Rotation.from_euler("XYZ", [0, 0, 0], True).as_quat(),
             config = cfg,)

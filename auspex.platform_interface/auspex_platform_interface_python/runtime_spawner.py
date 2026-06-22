@@ -7,6 +7,7 @@ from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
+import omni.kit.app
 import omni.usd
 from pxr import Sdf
 
@@ -76,6 +77,9 @@ class RuntimeSpawner:
             await self._scene_spawner.ensure_scene_ready()
             ctx = replace(self._scene_spawner.runtime_spawn_context(), runtime=True)
             spawner, config_attr = self._runtime_spawner_entry(canonical_type)
+            if self._duplicate_is_idempotent(canonical_type, spawn_config, spawner):
+                return
+            await self._remove_stale_duplicate_stage_paths(ctx, canonical_type, spawn_config, spawner)
             self._ensure_unique_runtime_name(canonical_type, spawn_config)
             original_configs = getattr(spawner, config_attr)
             label = spawn_config.get("name") or spawn_config.get("stage_prefix") or "unnamed"
@@ -102,6 +106,12 @@ class RuntimeSpawner:
                     if not self._matches_spawned_entity(spawned, label):
                         continue
                     await self._remove_spawned_object(ctx, canonical_type, spawner, spawned)
+                    await self._wait_for_stage_paths_absent(
+                        self._expected_stage_paths(
+                            canonical_type,
+                            self._stage_label_from_entity_query(canonical_type, label),
+                        )
+                    )
                     self._save_current_spawned_paths(spawner)
                     if canonical_type == "drones":
                         self._scene_spawner.spawned_drones = self._scene_spawner._drone_spawner.spawned
@@ -307,6 +317,60 @@ class RuntimeSpawner:
 
         raise ValueError(f"could not find a free stage name for {label!r}")
 
+    def _duplicate_is_idempotent(self, canonical_type: str, cfg: dict, spawner=None) -> bool:
+        key, label = self._stage_identity(canonical_type, cfg)
+        if not key or not label:
+            return False
+        if self._truthy(cfg.get("allow_renaming", False)):
+            return False
+        paths = self._expected_stage_paths(canonical_type, label)
+        if not self._any_stage_path_exists(paths):
+            return False
+        if spawner is not None and not self._tracked_spawn_exists(spawner, label):
+            return False
+        path_hint = ", ".join(paths)
+        self._scene_spawner.info(
+            f"[RuntimeSpawner] Spawn already exists: {self._public_spawn_type(canonical_type)} "
+            f"{label!r} ({path_hint}); treating duplicate request as no-op"
+        )
+        return True
+
+    async def _remove_stale_duplicate_stage_paths(self, ctx, canonical_type: str, cfg: dict, spawner) -> None:
+        key, label = self._stage_identity(canonical_type, cfg)
+        if not key or not label:
+            return
+        paths = self._expected_stage_paths(canonical_type, label)
+        if not paths or not self._any_stage_path_exists(paths):
+            return
+        if self._tracked_spawn_exists(spawner, label):
+            return
+
+        removed = []
+        for path in sorted(paths, key=lambda item: item.count("/"), reverse=True):
+            if self._remove_stage_prim(ctx, path):
+                removed.append(path)
+        if not removed:
+            return
+
+        self._scene_spawner.warn(
+            f"[RuntimeSpawner] Removed stale untracked {self._public_spawn_type(canonical_type)} "
+            f"stage path(s) before respawn: {', '.join(removed)}"
+        )
+        if not await self._wait_for_stage_paths_absent(paths):
+            still_present = [path for path in paths if self._any_stage_path_exists([path])]
+            self._scene_spawner.warn(
+                f"[RuntimeSpawner] Stale {self._public_spawn_type(canonical_type)} stage path(s) "
+                f"still present after removal wait: {', '.join(still_present)}"
+            )
+
+    def _tracked_spawn_exists(self, spawner, label: str) -> bool:
+        normalized = self._normalize_entity_query(label)
+        for spawned in getattr(spawner, "spawned", []) or []:
+            for candidate in self._spawned_entity_identifiers(spawned):
+                if self._normalize_entity_query(candidate) == normalized:
+                    return True
+        return False
+
     def _stage_identity(self, canonical_type: str, cfg: dict) -> tuple[str | None, str | None]:
         if canonical_type == "drones":
             return "name", str(cfg.get("name") or "").strip()
@@ -326,6 +390,24 @@ class RuntimeSpawner:
         if canonical_type == "objects":
             return [f"/World/Objects/{label}"]
         return []
+
+    def _stage_label_from_entity_query(self, canonical_type: str, label: str) -> str:
+        text = str(label or "").strip().strip("/")
+        parts = [part for part in text.split("/") if part]
+        if not parts:
+            return text
+        if canonical_type == "carters" and parts[-1] == "nova_carter" and len(parts) >= 2:
+            return parts[-2]
+        return parts[-1]
+
+    async def _wait_for_stage_paths_absent(self, paths: list[str], max_updates: int = 60) -> bool:
+        if not paths:
+            return True
+        for _ in range(max(1, int(max_updates))):
+            if not self._any_stage_path_exists(paths):
+                return True
+            await omni.kit.app.get_app().next_update_async()
+        return not self._any_stage_path_exists(paths)
 
     def _next_free_stage_label(self, canonical_type: str, base: str, start_index: int) -> str:
         for idx in range(max(1, int(start_index)), 10000):
