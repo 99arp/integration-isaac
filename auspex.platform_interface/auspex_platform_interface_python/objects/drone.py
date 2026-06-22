@@ -47,6 +47,7 @@ class Drone:
         self._cleaned_up = False
         # initialized in load_drone
         self.px4_launch_tool = None
+        self._px4_launch_pending = False
         self._drone_backend = None
         self._log_publisher = None
         self._controller: DroneController | None = None
@@ -307,7 +308,7 @@ class Drone:
         backend_px4_autolaunch = px4_autolaunch
         if px4_autolaunch:
             carb.log_warn(
-                f"[Drone] {self._drone_name}: launching PX4 before AERO attach "
+                f"[Drone] {self._drone_name}: preparing PX4 launch after Pegasus reset "
                 f"(vehicle_id={vehicle_id}, px4_dir={launch_px4_dir})"
             )
             self.px4_launch_tool = PX4LaunchToolMuxed(
@@ -317,12 +318,13 @@ class Drone:
                 log_publisher=self._log_publisher,
                 stream=self._drone_name,
             )
-            self.px4_launch_tool.launch_px4()
+            self._px4_launch_pending = True
             # PX4 is already owned by PX4LaunchToolMuxed; keep Pegasus from
             # spawning a duplicate when the backend starts.
             backend_px4_autolaunch = False
         else:
             self.px4_launch_tool = None
+            self._px4_launch_pending = False
 
         px4_config = PX4MavlinkBackendConfig({
             "vehicle_id": vehicle_id,
@@ -363,6 +365,19 @@ class Drone:
             config = cfg,)
 
         return quad
+
+    def start_px4(self) -> bool:
+        """Launch deferred PX4 after Pegasus has finished its reset."""
+        if not self._px4_launch_pending:
+            return False
+        if self.px4_launch_tool is None:
+            carb.log_warn(f"[Drone] {self._drone_name}: PX4 launch requested but launch tool is missing")
+            self._px4_launch_pending = False
+            return False
+        carb.log_warn(f"[Drone] {self._drone_name}: launching PX4 after Pegasus reset")
+        self.px4_launch_tool.launch_px4()
+        self._px4_launch_pending = False
+        return True
 
     def _initialize_pose_publisher(self) -> None:
         if not self._publish_pose_ros or self._node is not None or not self.ros_topic_identifier:

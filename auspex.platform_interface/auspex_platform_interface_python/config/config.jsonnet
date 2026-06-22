@@ -8,7 +8,7 @@ local forestSection = import 'sections/forest.libsonnet';
 
 //  DEMO SETTINGS — 
 
-local demo_config = "config1";
+local demo_config = "integration_config";
 
 
 local configs = {
@@ -31,6 +31,37 @@ local configs = {
     canopy_max_instances: 50,
     grass_max_instances: 300,
     shrubs_max_instances: 50,
+  },
+
+  // APE/Webots parity scene for WORLD=isaac:
+  // one UAV ranger (mini1) and one UGV ranger (irobot2) in the same 250 m
+  // square used by chipgt_bringup/teams/isaac.json. The Isaac extension owns
+  // the static spawn; ape_e2e starts ROS managers after /world_manager/ready.
+  integration_config: {
+    lat: 47.836262,
+    lon: 11.614310,
+    aoi_size_m: 250,
+    use_heightmap: false,
+    camera_fps: 10,
+    camera_width: 640,
+    camera_height: 480,
+    physics_hz: 100,
+    render_hz: 30,
+    render_quality: "medium",
+    num_drones: 1,
+    num_people: 0,
+    num_carters: 1,
+    canopy_density_per_m2: 0.0,
+    canopy_max_instances: 0,
+    grass_max_instances: 0,
+    shrubs_max_instances: 0,
+    spawn_on_play: true,
+    team_namespace: "chipgt",
+    drone_agent_names: ["mini1"],
+    carter_agent_names: ["irobot2"],
+    uav_vehicle_id_base: 4,
+    demo_animals_enabled: false,
+    demo_objects_enabled: true,
   },
 
   config2: {
@@ -77,6 +108,9 @@ local configs = {
 
 local demo = configs[demo_config];
 
+local optional(name, fallback) =
+  if std.objectHas(demo, name) then demo[name] else fallback;
+
 local settings = {
   // Global counts and runtime basics.
   num_drones: demo.num_drones,
@@ -117,7 +151,13 @@ local settings = {
   // Runtime-spawn mode: build the world shell on play, but do not spawn any
   // configured agents/props until the world-manager ROS service receives a
   // request.
-  spawn_on_play: false,
+  spawn_on_play: optional("spawn_on_play", false),
+  team_namespace: optional("team_namespace", "chipgt"),
+  drone_agent_names: optional("drone_agent_names", []),
+  carter_agent_names: optional("carter_agent_names", []),
+  uav_vehicle_id_base: optional("uav_vehicle_id_base", 1),
+  demo_animals_enabled: optional("demo_animals_enabled", true),
+  demo_objects_enabled: optional("demo_objects_enabled", true),
   enable_follow_cameras: false,
   use_gps_positions: true,
   gps_clamp_to_aoi: true,
@@ -167,9 +207,68 @@ local settings = {
 };
 
 local terrain = terrainSection(settings);
-local droneConfig = droneSection(settings, terrain);
-local characterConfig = characterSection(settings, terrain);
+local droneConfigRaw = droneSection(settings, terrain);
+local characterConfigRaw = characterSection(settings, terrain);
 local forestConfig = forestSection(settings, terrain);
+
+local agent_name(names, i, fallback) =
+  if std.length(names) >= i then names[i - 1] else fallback;
+
+local agent_ns(name) = settings.team_namespace + "/" + name;
+
+local front_camera(agent, ns, i) = {
+  [agent + "_frontCamera"]: {
+    type: "camera",
+    X: 0.15,
+    Y: 0.0,
+    Z: 0.0,
+    Roll: 0,
+    Pitch: -90,
+    Yaw: 0,
+    fov: 90,
+    resolution: [settings.drone_camera_width, settings.drone_camera_height],
+    publish_rate: settings.drone_camera_fps,
+    publisher: settings.default_publish_mode,
+    zmq_port: settings.base_port + (i - 1) * 3 + 1,
+    ros2_topic: "/" + ns + "/front_camera/image_raw",
+    name: agent + "_frontCamera",
+  },
+};
+
+local droneConfig = droneConfigRaw {
+  drones: [
+    local agent = agent_name(settings.drone_agent_names, i, "drone_" + std.toString(i));
+    local ns = agent_ns(agent);
+    droneConfigRaw.drones[i - 1] + {
+      ros_topic_identifier: ns,
+      aero_platform_id: settings.team_namespace + "_" + agent,
+      px4_mavlink_backend: droneConfigRaw.drones[i - 1].px4_mavlink_backend + {
+        vehicle_id: settings.uav_vehicle_id_base + i - 1,
+      },
+      sensors: {
+        publish_mode: settings.default_publish_mode,
+        zmq_base_port: settings.base_port,
+        cameras: [front_camera(agent, ns, i)],
+      },
+    }
+    for i in std.range(1, std.length(droneConfigRaw.drones))
+  ],
+};
+
+local characterConfig = characterConfigRaw {
+  carters: [
+    local agent = agent_name(settings.carter_agent_names, i, "irobot" + std.toString(i));
+    local ns = agent_ns(agent);
+    characterConfigRaw.carters[i - 1] + {
+      ros_namespace: ns,
+      ros_topic_identifier: ns,
+      cmd_vel_topic: "/" + ns + "/cmd_vel",
+      control_mode: "ros2",
+      drive_backend: "cmd_vel",
+    }
+    for i in std.range(1, std.length(characterConfigRaw.carters))
+  ],
+};
 
 {
   spawn_objects: { on_play: settings.spawn_on_play },
@@ -278,7 +377,7 @@ local forestConfig = forestSection(settings, terrain);
     //    was authored. Leave both unset to use the raw model size * scale.
     //  - source_up_axis: "Y" for typical .usdz (ARKit/SketchFab), "Z" if authored Z-up.
     //  - snap_to_terrain grounds the feet onto the terrain surface.
-    animals: [
+    animals: if settings.demo_animals_enabled then [
       {
         stage_prefix: "Elephant_1",
         usd_path: "/home/qnc/Desktop/3dModels/Elephant.usdz",
@@ -309,7 +408,7 @@ local forestConfig = forestSection(settings, terrain);
         publish_pose_ros: settings.animal_publish_pose_ros,  // -> /zebra_1/pose
         pose_publish_hz: 10.0,
       },
-    ],
+    ] else [],
     // Generic static props. Type-agnostic: reference ANY USD/USDZ file and a
     // coordinate. Same options as `animals` above:
     //  - Position: init_pos ([x, y, z] terrain-local metres) OR, when
@@ -320,7 +419,7 @@ local forestConfig = forestSection(settings, terrain);
     //  - source_up_axis: "Y" for typical .usdz (ARKit/SketchFab), "Z" if Z-up.
     //  - snap_to_terrain grounds the prop's base onto the terrain surface.
     // Props land under /World/Objects/<stage_prefix>.
-    objects: [
+    objects: if settings.demo_objects_enabled then [
       // Bear traps: jaw span around 40-50 cm.
       {
         stage_prefix: "bear_trap_1",
@@ -372,7 +471,7 @@ local forestConfig = forestSection(settings, terrain);
         publish_pose_ros: true,
         pose_publish_hz: 10.0,
       },
-    ],
+    ] else [],
     forest: forestConfig,
     terrain_config: terrain.terrain_config,
   },

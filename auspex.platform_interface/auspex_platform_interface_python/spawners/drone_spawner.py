@@ -65,10 +65,21 @@ class DroneSpawner(BaseSpawner):
             self.spawned.append(drone)
             new_drones.append(drone)
         self._save_spawned_paths([d._drone_prim for d in self.spawned])
-        if getattr(ctx, "runtime", False):
+        # Keep static startup on the same path as /world_manager spawn:
+        # the scene was already reset before agent spawning, and resetting
+        # again after adding the vehicle can break the Pegasus/PX4 handshake.
+        await omni.kit.app.get_app().next_update_async()
+
+        px4_started = False
+        for drone in new_drones:
+            try:
+                start_px4 = getattr(drone, "start_px4", None)
+                if callable(start_px4):
+                    px4_started = bool(start_px4()) or px4_started
+            except Exception as e:
+                ctx.warn(f"Failed to launch PX4 for {drone._drone_name}: {e}")
+        if px4_started:
             await omni.kit.app.get_app().next_update_async()
-        else:
-            await ctx.world.reset_async()
 
         # Attach sensors after reset/next update so render products are ready.
         for drone in new_drones:

@@ -621,10 +621,13 @@ class RuntimeSpawner:
             backend = cfg.get("px4_mavlink_backend") or {}
             if not isinstance(backend, dict):
                 raise ValueError("drone px4_mavlink_backend must be an object")
+            default_backend = self._first_config_value("drones", "px4_mavlink_backend", {}) or {}
             backend.setdefault("vehicle_id", idx)
             backend.setdefault("px4_autolaunch", True)
             if scene._px4_dir is not None:
                 backend.setdefault("px4_dir", str(scene._px4_dir))
+            elif isinstance(default_backend, dict) and default_backend.get("px4_dir"):
+                backend.setdefault("px4_dir", str(default_backend["px4_dir"]))
             backend.setdefault("enable_lockstep", False)
             backend.setdefault("num_rotors", 4)
             backend.setdefault("input_offset", [0.0, 0.0, 0.0, 0.0])

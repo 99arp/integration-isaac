@@ -1,5 +1,6 @@
 import asyncio
 import time
+from copy import deepcopy
 from pathlib import Path
 from .utils.terminal_logger import warn, info
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
@@ -226,6 +227,7 @@ class NormalSpawner:
             await self._spawn_scene_objects(used_cache)
             await self._wait_for_world_ready_barrier()
             self._scene_ready = True
+            await self._spawn_startup_drones_after_ready()
             if self._world_manager is not None:
                 self._world_manager.advertise_ready()
 
@@ -464,14 +466,6 @@ class NormalSpawner:
         ctx = self._build_ctx()
         self._ctx = ctx
         if self._spawn_on_play_enabled():
-            await self.spawn_drones(ctx)
-            await omni.kit.app.get_app().next_update_async()
-            focus_startup_view_on_target(
-                spawned_drones=self.spawned_drones,
-                startup_view_cfg=self._startup_view_cfg,
-                warn_fn=warn,
-                info_fn=info,
-            )
             await self.spawn_people(ctx)
             await self.spawn_carters(ctx)
             await self.spawn_animals(ctx)
@@ -479,6 +473,38 @@ class NormalSpawner:
         else:
             info("[Spawner] spawn_objects.on_play=false; skipping initial drones/people/carters/animals/objects")
         self._setup_tree_avoidance(ctx)
+
+    async def _spawn_startup_drones_after_ready(self) -> None:
+        if self._spawn_complete:
+            return
+        if not self._spawn_on_play_enabled():
+            return
+
+        self._spawn_task = asyncio.current_task()
+        self._spawn_started = True
+        if not self._drone_configs:
+            self._spawn_complete = True
+            return
+
+        spawn_requests = [
+            ("drones", deepcopy(drone_config or {}))
+            for drone_config in self._drone_configs
+        ]
+        if self._world_manager is not None:
+            await self._world_manager.spawn_many(spawn_requests)
+        else:
+            for spawn_type, spawn_config in spawn_requests:
+                await self._runtime_spawner.spawn_runtime_config(spawn_type, spawn_config)
+
+        self.spawned_drones = self._drone_spawner.spawned
+        self._spawn_complete = True
+        await omni.kit.app.get_app().next_update_async()
+        focus_startup_view_on_target(
+            spawned_drones=self.spawned_drones,
+            startup_view_cfg=self._startup_view_cfg,
+            warn_fn=warn,
+            info_fn=info,
+        )
 
     def _setup_tree_avoidance(self, ctx) -> None:
         """Publish the tree obstacle field so controllers route legs around trunks."""

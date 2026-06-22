@@ -417,6 +417,9 @@ class WorldManagerRosNode:
             if spawn_type == "drones":
                 self._drone_aero_manager.launch_for_drone(spawn_config)
 
+    async def spawn_many(self, spawn_requests: list[tuple[str, dict]]) -> None:
+        await self._spawn_many(spawn_requests)
+
     async def _remove_one(self, entity: str) -> None:
         await self._runtime_spawner.remove_runtime_entity(entity)
         self._drone_aero_manager.stop_for_entity(entity)
