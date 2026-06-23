@@ -50,12 +50,14 @@ class CarterSpawner(BaseSpawner):
             targets_gps = carter_cfg.get('targets_gps')
             control_mode = str(carter_cfg.get('control_mode', 'waypoint')).strip().lower()
             use_waypoint_controller = control_mode in {'waypoint', 'local', 'internal'}
+            use_cmd_vel_direct_control = control_mode in {'ros2', 'cmd_vel', 'external'}
             if control_mode == 'ros2' and (targets or targets_gps):
                 ctx.warn(
                     f"[CarterSpawner] {stage_prefix}: targets were provided with "
                     "control_mode=ros2; switching to waypoint controller"
                 )
                 use_waypoint_controller = True
+                use_cmd_vel_direct_control = False
 
             controller = (
                 SimpleCarterController(
@@ -76,9 +78,12 @@ class CarterSpawner(BaseSpawner):
                 max_angular_speed=carter_cfg.get('max_angular_speed', 2.0),
                 arrival_tolerance=carter_cfg.get('arrival_tolerance', 0.2),
                 startup_settle_time_s=carter_cfg.get('startup_settle_time_s', 1.0),
-                enable_local_control=use_waypoint_controller,
+                enable_local_control=use_waypoint_controller or use_cmd_vel_direct_control,
                 drive_backend=carter_cfg.get('drive_backend', DRIVE_BACKEND_WHEELS),
                 cmd_vel_topic=carter_cfg.get('cmd_vel_topic', '/cmd_vel'),
+                cmd_vel_direct_control=use_cmd_vel_direct_control,
+                cmd_vel_timeout_s=float(carter_cfg.get('cmd_vel_timeout_s', 0.5)),
+                disable_native_cmd_vel=bool(carter_cfg.get('disable_native_cmd_vel', True)),
                 ros_namespace=carter_cfg.get('ros_namespace'),
                 ros_topic_identifier=carter_cfg.get('ros_topic_identifier'),
                 lidar_far_range_m=carter_cfg.get(
@@ -89,6 +94,12 @@ class CarterSpawner(BaseSpawner):
                     ),
                 ),
                 lidar_full_scan=carter_cfg.get('lidar_full_scan', True),
+                enable_lidars=bool(
+                    carter_cfg.get(
+                        'enable_lidars',
+                        carter_cfg.get('carter_enable_lidars', True),
+                    )
+                ),
                 enable_cameras=bool(carter_cfg.get('enable_cameras', True)),
             )
             self.spawned.append(robot)
@@ -109,7 +120,7 @@ class CarterSpawner(BaseSpawner):
                 else:
                     ctx.warn(
                         f"[CarterSpawner] {stage_prefix}: ignoring targets because "
-                        "native ROS2 control is active"
+                        f"control_mode={control_mode!r} does not use the waypoint controller"
                     )
 
         self._save_spawned_paths([getattr(r, '_prim_path', '') for r in self.spawned if getattr(r, '_prim_path', None)])

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
 from copy import deepcopy
 from pathlib import Path
 from typing import Optional, Sequence
@@ -64,12 +65,22 @@ CARTER_CAMERA_CONTAINERS = {
     "right_owl",
     "back_owl",
 }
+CARTER_LIDAR_CONTAINERS = {
+    "front_rplidar",
+    "rear_rplidar",
+    "rplidar",
+    "xt_32",
+    "pandarxt_32_10hz",
+    "pandarxt",
+    "pandar",
+}
 CAMERA_ENABLE_ATTRS = (
     "inputs:enabled",
     "inputs:enable",
     "inputs:execIn",
     "enabled",
 )
+LIDAR_ENABLE_ATTRS = CAMERA_ENABLE_ATTRS
 
 
 class CarterRobot:
@@ -93,10 +104,14 @@ class CarterRobot:
         enable_local_control: bool = True,
         drive_backend: str = DRIVE_BACKEND_WHEELS,
         cmd_vel_topic: str = "/cmd_vel",
+        cmd_vel_direct_control: bool = False,
+        cmd_vel_timeout_s: float = 0.5,
+        disable_native_cmd_vel: bool = True,
         ros_namespace: Optional[str] = None,
         ros_topic_identifier: Optional[str] = None,
         lidar_far_range_m: float = 5.0,
         lidar_full_scan: bool = True,
+        enable_lidars: bool = True,
         enable_cameras: bool = True,
     ) -> None:
         self._world = PegasusInterface().world
@@ -110,6 +125,12 @@ class CarterRobot:
         self._cmd_vel_topic = str(cmd_vel_topic or "/cmd_vel")
         self._cmd_vel_node = None
         self._cmd_vel_publisher = None
+        self._cmd_vel_subscription = None
+        self._cmd_vel_direct_control = bool(cmd_vel_direct_control)
+        self._cmd_vel_timeout_s = max(0.0, float(cmd_vel_timeout_s))
+        self._cmd_vel_disable_native = bool(disable_native_cmd_vel)
+        self._last_cmd_vel = np.array([0.0, 0.0], dtype=float)
+        self._last_cmd_vel_monotonic: Optional[float] = None
 
         resolved_usd = self._select_usd_path(usd_path)
         warn(f"[CarterRobot] Spawning at {self._prim_path} using {resolved_usd}")
@@ -120,14 +141,21 @@ class CarterRobot:
         root_prim.GetReferences().AddReference(resolved_usd)
         if ros_namespace:
             self._configure_ros_namespace(stage, root_prim, ros_namespace)
-        self._configure_native_cmd_vel_topic(stage, root_prim, self._cmd_vel_topic)
+        if not self._cmd_vel_direct_control:
+            self._configure_native_cmd_vel_topic(stage, root_prim, self._cmd_vel_topic)
         self._lidar_far_range_m = self._positive_float(lidar_far_range_m, 5.0)
         self._lidar_full_scan = bool(lidar_full_scan)
+        self._enable_lidars = bool(enable_lidars)
         self._enable_cameras = bool(enable_cameras)
         self._camera_disable_callback_name = None
         self._camera_disable_passes_remaining = 0
+        self._lidar_disable_callback_name = None
+        self._lidar_disable_passes_remaining = 0
         self._configure_cameras(stage, root_prim, self._enable_cameras)
-        self._configure_lidar(stage, root_prim, self._lidar_far_range_m, self._lidar_full_scan)
+        if self._enable_lidars:
+            self._configure_lidar(stage, root_prim, self._lidar_far_range_m, self._lidar_full_scan)
+        else:
+            self._disable_lidars(stage, root_prim)
         # vs = root_prim.GetVariantSets()
 
         # def set_variant(name: str, value: str):
@@ -171,6 +199,8 @@ class CarterRobot:
                 f"falling back to {DRIVE_BACKEND_WHEELS}"
             )
             self._drive_backend = DRIVE_BACKEND_WHEELS
+        if self._cmd_vel_direct_control:
+            self._drive_backend = DRIVE_BACKEND_WHEELS
         if self._enable_local_control and self._drive_backend == DRIVE_BACKEND_CMD_VEL and (rclpy is None or Twist is None):
             warn("[CarterRobot] ROS Twist publisher unavailable; falling back to direct wheel control")
             self._drive_backend = DRIVE_BACKEND_WHEELS
@@ -184,11 +214,46 @@ class CarterRobot:
                 max_linear_speed=max_linear_speed,
                 max_angular_speed=max_angular_speed,
             )
-            if self._enable_local_control and self._drive_backend == DRIVE_BACKEND_WHEELS
+            if (self._enable_local_control or self._cmd_vel_direct_control) and self._drive_backend == DRIVE_BACKEND_WHEELS
             else None
         )
-        if self._enable_local_control and self._drive_backend == DRIVE_BACKEND_CMD_VEL:
-            node_suffix = re.sub(r"[^0-9A-Za-z_]", "_", self.ros_topic_identifier)
+        node_suffix = re.sub(r"[^0-9A-Za-z_]", "_", self.ros_topic_identifier)
+        if self._cmd_vel_direct_control:
+            if rclpy is None or Twist is None:
+                warn(
+                    f"[CarterRobot] {self.ros_topic_identifier}: rclpy/Twist unavailable; "
+                    "cannot subscribe to cmd_vel for direct wheel control"
+                )
+                self._cmd_vel_direct_control = False
+            else:
+                try:
+                    self._cmd_vel_node = rclpy.create_node(f"carter_cmd_vel_direct_{node_suffix}")
+                    self._cmd_vel_subscription = self._cmd_vel_node.create_subscription(
+                        Twist,
+                        self._cmd_vel_topic,
+                        self._on_cmd_vel,
+                        10,
+                    )
+                    if self._cmd_vel_disable_native:
+                        self._disable_native_cmd_vel_drive(stage, root_prim)
+                    warn(
+                        f"[CarterRobot] {self.ros_topic_identifier}: direct wheel control subscribes "
+                        f"{self._cmd_vel_topic} (geometry_msgs/Twist); native Carter cmd_vel graph disabled="
+                        f"{self._cmd_vel_disable_native}"
+                    )
+                except Exception as exc:
+                    warn(f"[CarterRobot] {self.ros_topic_identifier}: failed to subscribe to {self._cmd_vel_topic}: {exc}")
+                    self._cmd_vel_direct_control = False
+                    self._cmd_vel_node = None
+                    self._cmd_vel_subscription = None
+                    if self._drive_backend == DRIVE_BACKEND_CMD_VEL:
+                        self._configure_native_cmd_vel_topic(stage, root_prim, self._cmd_vel_topic)
+
+        if (
+            not self._cmd_vel_direct_control
+            and self._enable_local_control
+            and self._drive_backend == DRIVE_BACKEND_CMD_VEL
+        ):
             self._cmd_vel_node = rclpy.create_node(f"carter_cmd_vel_{node_suffix}")
             self._cmd_vel_publisher = self._cmd_vel_node.create_publisher(Twist, self._cmd_vel_topic, 10)
             warn(
@@ -223,6 +288,14 @@ class CarterRobot:
                 self._world.add_physics_callback(self._camera_disable_callback_name, self._camera_disable_step)
             except Exception as exc:
                 warn(f"[CarterRobot] Failed to register Carter camera disable callback: {exc}")
+
+        if not self._enable_lidars:
+            self._lidar_disable_passes_remaining = 30
+            self._lidar_disable_callback_name = self._prim_path + "/disable_lidars"
+            try:
+                self._world.add_physics_callback(self._lidar_disable_callback_name, self._lidar_disable_step)
+            except Exception as exc:
+                warn(f"[CarterRobot] Failed to register Carter lidar disable callback: {exc}")
 
         if self._enable_local_control:
             self._world.add_physics_callback(self._prim_path + "/update", self._physics_step)
@@ -343,6 +416,45 @@ class CarterRobot:
                 summary += f"; +{len(changes) - 6} more"
             warn(f"[CarterRobot] {self.ros_topic_identifier}: configured native cmd_vel topic: {summary}")
 
+    def _disable_native_cmd_vel_drive(self, stage, root_prim, *, log_no_changes: bool = True) -> int:
+        if stage is None or root_prim is None or not root_prim.IsValid():
+            return 0
+        try:
+            stage.Load(Sdf.Path(self._prim_path))
+        except Exception:
+            pass
+
+        disabled_topic = f"/_auspex_disabled/{self.ros_topic_identifier.replace('/', '_')}/cmd_vel"
+        changes = []
+        for prim in Usd.PrimRange(root_prim):
+            topic_attr = prim.GetAttribute("inputs:topicName")
+            if not topic_attr or not topic_attr.IsValid():
+                continue
+            old_topic = topic_attr.Get()
+            base_topic = str(old_topic or "").strip().strip("/")
+            if not base_topic.endswith("cmd_vel"):
+                continue
+            try:
+                topic_attr.Set(disabled_topic)
+                if old_topic != disabled_topic:
+                    changes.append(f"{prim.GetPath()}:topicName {old_topic!r}->{disabled_topic!r}")
+            except Exception as exc:
+                warn(f"[CarterRobot] Failed to disable native cmd_vel attr {topic_attr.GetPath()}: {exc}")
+
+        if changes:
+            summary = "; ".join(changes[:8])
+            if len(changes) > 8:
+                summary += f"; +{len(changes) - 8} more"
+            warn(
+                f"[CarterRobot] {self.ros_topic_identifier}: disabled native Carter cmd_vel graph: "
+                f"{summary}"
+            )
+        elif log_no_changes:
+            warn(
+                f"[CarterRobot] {self.ros_topic_identifier}: no native Carter cmd_vel graph topic attrs found to disable"
+            )
+        return len(changes)
+
     def _configure_lidar(self, stage, root_prim, far_range_m: float, full_scan: bool) -> None:
         if stage is None or root_prim is None or not root_prim.IsValid():
             return
@@ -426,6 +538,48 @@ class CarterRobot:
                 + "; ".join(helper_changes)
             )
 
+    def _disable_lidars(self, stage, root_prim, *, log_empty: bool = True) -> int:
+        if stage is None or root_prim is None or not root_prim.IsValid():
+            return 0
+        try:
+            stage.Load(Sdf.Path(self._prim_path))
+        except Exception:
+            pass
+
+        lidar_prims = []
+        for prim in Usd.PrimRange(root_prim):
+            if prim and prim.IsValid() and prim.IsActive() and self._is_lidar_related_prim(prim):
+                lidar_prims.append(prim)
+
+        attr_changes = []
+        for prim in lidar_prims:
+            attr_changes.extend(self._disable_lidar_execution(prim))
+
+        disabled = []
+        paths = sorted({prim.GetPath() for prim in lidar_prims}, key=lambda path: len(str(path).split("/")))
+        for path in paths:
+            prim = stage.GetPrimAtPath(path)
+            if not prim or not prim.IsValid() or not prim.IsActive():
+                continue
+            try:
+                prim.SetActive(False)
+                disabled.append(str(path))
+            except Exception as exc:
+                warn(f"[CarterRobot] Failed to disable Carter lidar prim {path}: {exc}")
+
+        changes = disabled + attr_changes
+        if changes:
+            summary = "; ".join(changes[:12])
+            if len(changes) > 12:
+                summary += f"; +{len(changes) - 12} more"
+            warn(
+                f"[CarterRobot] {self.ros_topic_identifier}: disabled Carter lidars/helpers: "
+                f"{summary}"
+            )
+        elif log_empty:
+            warn(f"[CarterRobot] {self.ros_topic_identifier}: enable_lidars=false but no lidar prims found")
+        return len(changes)
+
     def _configure_cameras(self, stage, root_prim, enable_cameras: bool, *, log_empty: bool = True) -> int:
         if enable_cameras or stage is None or root_prim is None or not root_prim.IsValid():
             return 0
@@ -492,6 +646,30 @@ class CarterRobot:
             pass
         self._camera_disable_callback_name = None
 
+    def _lidar_disable_step(self, dt: float) -> None:
+        if self._enable_lidars:
+            self._remove_lidar_disable_callback()
+            return
+        if self._lidar_disable_passes_remaining <= 0:
+            self._remove_lidar_disable_callback()
+            return
+
+        self._lidar_disable_passes_remaining -= 1
+        stage = omni.usd.get_context().get_stage()
+        root_prim = stage.GetPrimAtPath(self._prim_path) if stage else None
+        changed = self._disable_lidars(stage, root_prim, log_empty=False)
+        if changed == 0 and self._lidar_disable_passes_remaining <= 0:
+            self._remove_lidar_disable_callback()
+
+    def _remove_lidar_disable_callback(self) -> None:
+        if not self._lidar_disable_callback_name:
+            return
+        try:
+            self._world.remove_physics_callback(self._lidar_disable_callback_name)
+        except Exception:
+            pass
+        self._lidar_disable_callback_name = None
+
     def _disable_camera_execution(self, prim) -> list[str]:
         changes = []
         for attr_name in CAMERA_ENABLE_ATTRS:
@@ -506,6 +684,22 @@ class CarterRobot:
                         changes.append(f"{prim.GetPath()}:{attr_name} {old_value!r}->False")
                 except Exception as exc:
                     warn(f"[CarterRobot] Failed to disable Carter camera attr {attr.GetPath()}: {exc}")
+        return changes
+
+    def _disable_lidar_execution(self, prim) -> list[str]:
+        changes = []
+        for attr_name in LIDAR_ENABLE_ATTRS:
+            attr = prim.GetAttribute(attr_name)
+            if not attr or not attr.IsValid():
+                continue
+            old_value = attr.Get()
+            if isinstance(old_value, bool):
+                try:
+                    attr.Set(False)
+                    if old_value is not False:
+                        changes.append(f"{prim.GetPath()}:{attr_name} {old_value!r}->False")
+                except Exception as exc:
+                    warn(f"[CarterRobot] Failed to disable Carter lidar attr {attr.GetPath()}: {exc}")
         return changes
 
     def _is_camera_related_prim(self, prim) -> bool:
@@ -536,6 +730,26 @@ class CarterRobot:
                 "_camera",
             )
         )
+
+    def _is_lidar_related_prim(self, prim) -> bool:
+        path_text = str(prim.GetPath()).lower()
+        type_name = str(prim.GetTypeName() or "").lower()
+        node_type = str(self._attr_value(prim, "node:type", "") or "").lower()
+        sensor_type = str(self._attr_value(prim, "cameraSensorType", "") or "").lower()
+        input_sensor_type = str(self._attr_value(prim, "inputs:type", "") or "").lower()
+        path_parts = {part for part in path_text.split("/") if part}
+
+        if path_parts.intersection(CARTER_LIDAR_CONTAINERS):
+            return True
+        if sensor_type == "lidar" or input_sensor_type == "lidar":
+            return True
+        if "lidar" in path_text or "pandar" in path_text or "pandar" in type_name:
+            return True
+        if "lidar" in node_type or "rtxlidarhelper" in node_type:
+            return True
+        if self._rtx_lidar_implementation(prim) or self._legacy_lidar_implementation(prim):
+            return True
+        return False
 
     def _lidar_model_config_name(self, prim) -> Optional[str]:
         for attr_name in LIDAR_MODEL_CONFIG_ATTRS:
@@ -853,6 +1067,7 @@ class CarterRobot:
     def shutdown(self) -> None:
         self.clear_target_position(stop=True)
         self._remove_camera_disable_callback()
+        self._remove_lidar_disable_callback()
         if self._cmd_vel_node is not None:
             try:
                 self._cmd_vel_node.destroy_node()
@@ -860,10 +1075,32 @@ class CarterRobot:
                 pass
             self._cmd_vel_node = None
             self._cmd_vel_publisher = None
+            self._cmd_vel_subscription = None
+
+    def _on_cmd_vel(self, msg) -> None:
+        self._last_cmd_vel = np.array([float(msg.linear.x), float(msg.angular.z)], dtype=float)
+        self._last_cmd_vel_monotonic = time.monotonic()
+
+    def _spin_cmd_vel_subscription(self) -> None:
+        if not self._cmd_vel_direct_control or self._cmd_vel_node is None or rclpy is None:
+            return
+        try:
+            rclpy.spin_once(self._cmd_vel_node, timeout_sec=0.0)
+        except Exception as exc:
+            warn(f"[CarterRobot] {self.ros_topic_identifier}: cmd_vel spin failed: {exc}")
+            self._cmd_vel_direct_control = False
+
+    def _direct_cmd_vel_command(self) -> tuple[float, float, Optional[float]]:
+        if self._last_cmd_vel_monotonic is None:
+            return 0.0, 0.0, None
+        age = time.monotonic() - self._last_cmd_vel_monotonic
+        if self._cmd_vel_timeout_s > 0.0 and age > self._cmd_vel_timeout_s:
+            return 0.0, 0.0, age
+        return float(self._last_cmd_vel[0]), float(self._last_cmd_vel[1]), age
 
     def _physics_step(self, dt: float) -> None:
         """Called each physics step to drive toward target."""
-        if not self._enable_local_control:
+        if not self._enable_local_control and not self._cmd_vel_direct_control:
             return
         #pass
         #Initialize robot articulation on first step
@@ -871,14 +1108,21 @@ class CarterRobot:
             self._robot.initialize()
             self._robot.post_reset()
             self._initialized = True
-            try:
-                names, indices = self._robot.get_articulation_controller_properties()
-                warn(
-                    f"[CarterRobot] {self.ros_topic_identifier}: wheel_dofs="
-                    f"{names} indices={indices} drive_backend={self._drive_backend}"
-                )
-            except Exception as exc:
-                warn(f"[CarterRobot] {self.ros_topic_identifier}: failed to inspect wheel DOFs: {exc}")
+            return
+
+        if self._cmd_vel_direct_control:
+            self._spin_cmd_vel_subscription()
+            if self._startup_settle_elapsed_s < self._startup_settle_time_s:
+                self._startup_settle_elapsed_s += max(0.0, float(dt))
+                applied = self._apply_velocity(0.0, 0.0, dt)
+                self._log_cmd_vel_direct(0.0, 0.0, None, applied, dt, settling=True)
+                return
+            linear, angular, age = self._direct_cmd_vel_command()
+            applied = self._apply_velocity(linear, angular, dt)
+            self._log_cmd_vel_direct(linear, angular, age, applied, dt, settling=False)
+            return
+
+        if not self._enable_local_control:
             return
 
         # Let external waypoint controller update target
@@ -989,6 +1233,23 @@ class CarterRobot:
             f"cmd=({linear_vel:.2f}, {angular_vel:.2f}) "
             f"slewed=({self._current_linear:.2f}, {self._current_angular:.2f}) "
             f"backend={self._drive_backend} {applied_text}"
+        )
+
+    def _log_cmd_vel_direct(self, linear: float, angular: float, age: Optional[float], applied, dt: float, *, settling: bool) -> None:
+        self._drive_log_accum += max(0.0, float(dt))
+        if self._drive_log_accum < self._drive_log_period_s:
+            return
+        self._drive_log_accum = 0.0
+        if applied is None:
+            applied_text = "wheel_vel=none"
+        else:
+            applied_text = f"wheel_vel=({float(applied[0]):.2f}, {float(applied[1]):.2f})"
+        age_text = "none" if age is None else f"{age:.2f}s"
+        state = "settling" if settling else "active"
+        warn(
+            f"[CarterRobot] {self.ros_topic_identifier}: direct cmd_vel drive {state} "
+            f"topic={self._cmd_vel_topic} age={age_text} cmd=({linear:.2f}, {angular:.2f}) "
+            f"slewed=({self._current_linear:.2f}, {self._current_angular:.2f}) {applied_text}"
         )
 
     @staticmethod

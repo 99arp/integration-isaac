@@ -132,8 +132,15 @@ def _spawn_with_models(
     scale_multiplier: float = 1.0,
     collision_enabled: bool = True,
 ):
-    proto_root = f"{root}/{prototype_root}"
     inst_path = f"{root}/{instancer_path}"
+    proto_root = f"{inst_path}/{prototype_root}"
+    legacy_proto_root = f"{root}/{prototype_root}"
+    if legacy_proto_root != proto_root:
+        legacy_proto = stage.GetPrimAtPath(legacy_proto_root)
+        if legacy_proto and legacy_proto.IsValid():
+            stage.RemovePrim(legacy_proto.GetPath())
+            warn(f"[Forest] removed legacy prototype root: {legacy_proto_root}")
+    stage.DefinePrim(inst_path, "PointInstancer")
     proto_paths = define_prototypes(
         stage,
         proto_root,

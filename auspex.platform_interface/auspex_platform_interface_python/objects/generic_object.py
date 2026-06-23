@@ -60,7 +60,7 @@ class GenericObject:
             raise RuntimeError(
                 f"[Object] No USD found for '{stage_prefix}' (usd_path={usd_path!r})"
             )
-        warn(f"[Object] Spawning {self._prim_path} using {resolved_usd}")
+        info(f"[Object] Spawning {self._prim_path} using {resolved_usd}")
 
         root_prim = define_prim(self._prim_path, "Xform")
         root_prim.GetReferences().AddReference(resolved_usd)
@@ -138,7 +138,7 @@ class GenericObject:
             return
         node_name = re.sub(r"[^0-9A-Za-z_]", "_", f"object_pose_publisher_{self.ros_topic_identifier}")
         self._node = rclpy.create_node(node_name)
-        warn(f"[Object] Creating ROS pose publisher: /{self.ros_topic_identifier}/pose")
+        info(f"[Object] Creating ROS pose publisher: /{self.ros_topic_identifier}/pose")
         self.pose_publisher = self._node.create_publisher(
             PoseStamped, f"/{self.ros_topic_identifier}/pose", 10
         )
@@ -147,7 +147,8 @@ class GenericObject:
         world = PegasusInterface().world
         self._pose_callback_name = self._prim_path + "/ros_pose"
         try:
-            world.remove_physics_callback(self._pose_callback_name)
+            if world.physics_callback_exists(self._pose_callback_name):
+                world.remove_physics_callback(self._pose_callback_name)
         except Exception:
             pass
         world.add_physics_callback(self._pose_callback_name, self._publish_pose_step)

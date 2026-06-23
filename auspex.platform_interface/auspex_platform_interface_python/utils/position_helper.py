@@ -4,7 +4,7 @@ import omni.usd
 from pxr import Gf, Usd, UsdGeom, UsdPhysics
 from omni.physx.scripts import utils as physx_utils
 
-from .terminal_logger import warn
+from .terminal_logger import info, warn
 
 
 def _stage_units_per_meter(stage) -> float:
@@ -171,5 +171,5 @@ def world_aabb(stage, prim_path: str):
     )
     rng = cache.ComputeWorldBound(prim).ComputeAlignedRange()
     mn, mx = rng.GetMin(), rng.GetMax()
-    warn(f"[AABB] {prim_path} min={mn} max={mx}")
+    info(f"[AABB] {prim_path} min={mn} max={mx}")
     return mn, mx

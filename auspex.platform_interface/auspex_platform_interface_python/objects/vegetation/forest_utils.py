@@ -150,7 +150,8 @@ def define_prototypes(stage: Usd.Stage, root_path: str, assets: Tuple[str, ...],
                       stage_mpu_val: float | None = None,
                       scale_multiplier: float = 1.0,
                       collision_enabled: bool = True) -> List[str]:
-    stage.DefinePrim(root_path, "Xform")
+    root_prim = stage.OverridePrim(Sdf.Path(root_path))
+    root_prim.SetTypeName("Scope")
     proto_paths = []
     if stage_mpu_val is None:
         stage_mpu_val = stage_mpu(stage)
