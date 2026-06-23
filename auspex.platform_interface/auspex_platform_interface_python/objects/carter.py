@@ -33,7 +33,7 @@ except Exception:  # pragma: no cover - depends on ROS runtime
     Twist = None
 
 
-DEFAULT_CARTER_USD = "/Isaac/Samples/ROS2/Robots/Nova_Carter_ROS.usd"
+DEFAULT_CARTER_USD = "/Isaac/Robots/NVIDIA/NovaCarter/nova_carter.usd"
 DEFAULT_CARTER_FALLBACK_URL = (
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1"
     f"{DEFAULT_CARTER_USD}"
@@ -91,7 +91,7 @@ class CarterRobot:
         heading_tolerance: float = 0.1,
         startup_settle_time_s: float = 1.0,
         enable_local_control: bool = True,
-        drive_backend: str = DRIVE_BACKEND_CMD_VEL,
+        drive_backend: str = DRIVE_BACKEND_WHEELS,
         cmd_vel_topic: str = "/cmd_vel",
         ros_namespace: Optional[str] = None,
         ros_topic_identifier: Optional[str] = None,
@@ -164,13 +164,13 @@ class CarterRobot:
         )
 
         self._enable_local_control = bool(enable_local_control)
-        self._drive_backend = str(drive_backend or DRIVE_BACKEND_CMD_VEL).strip().lower()
+        self._drive_backend = str(drive_backend or DRIVE_BACKEND_WHEELS).strip().lower()
         if self._drive_backend not in {DRIVE_BACKEND_CMD_VEL, DRIVE_BACKEND_WHEELS}:
             warn(
                 f"[CarterRobot] Unknown drive_backend={drive_backend!r}; "
-                f"falling back to {DRIVE_BACKEND_CMD_VEL}"
+                f"falling back to {DRIVE_BACKEND_WHEELS}"
             )
-            self._drive_backend = DRIVE_BACKEND_CMD_VEL
+            self._drive_backend = DRIVE_BACKEND_WHEELS
         if self._enable_local_control and self._drive_backend == DRIVE_BACKEND_CMD_VEL and (rclpy is None or Twist is None):
             warn("[CarterRobot] ROS Twist publisher unavailable; falling back to direct wheel control")
             self._drive_backend = DRIVE_BACKEND_WHEELS

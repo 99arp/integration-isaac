@@ -3,7 +3,7 @@ from pxr import Sdf
 import omni.kit.app
 
 from .base import BaseSpawner
-from ..objects.carter import CarterRobot
+from ..objects.carter import CarterRobot, DRIVE_BACKEND_WHEELS
 from ..objects.carter_controller import SimpleCarterController
 
 
@@ -77,7 +77,7 @@ class CarterSpawner(BaseSpawner):
                 arrival_tolerance=carter_cfg.get('arrival_tolerance', 0.2),
                 startup_settle_time_s=carter_cfg.get('startup_settle_time_s', 1.0),
                 enable_local_control=use_waypoint_controller,
-                drive_backend=carter_cfg.get('drive_backend', 'cmd_vel'),
+                drive_backend=carter_cfg.get('drive_backend', DRIVE_BACKEND_WHEELS),
                 cmd_vel_topic=carter_cfg.get('cmd_vel_topic', '/cmd_vel'),
                 ros_namespace=carter_cfg.get('ros_namespace'),
                 ros_topic_identifier=carter_cfg.get('ros_topic_identifier'),

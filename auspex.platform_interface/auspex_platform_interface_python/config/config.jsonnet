@@ -51,6 +51,8 @@ local configs = {
     camera_fps: 5,
     camera_width: 640, // 640x480
     camera_height: 480,
+    carter_usd_path: "/Isaac/Robots/NVIDIA/NovaCarter/nova_carter.usd",
+    carter_drive_backend: "wheels",
     carter_enable_cameras: false,
     physics_hz: 60,
     render_hz: 30,
@@ -177,6 +179,8 @@ local settings = {
   drone_depth_layers: 1,
   carter_lidar_far_range_m: 25.0,
   carter_lidar_full_scan: true,
+  carter_usd_path: optional("carter_usd_path", "/Isaac/Robots/NVIDIA/NovaCarter/nova_carter.usd"),
+  carter_drive_backend: optional("carter_drive_backend", "wheels"),
   carter_enable_cameras: optional("carter_enable_cameras", true),
   enable_motion_bvh: true,
 
@@ -327,7 +331,8 @@ local characterConfig = characterConfigRaw {
       ros_topic_identifier: ns,
       cmd_vel_topic: "/" + ns + "/cmd_vel",
       control_mode: "waypoint",
-      drive_backend: "cmd_vel",
+      usd_path: settings.carter_usd_path,
+      drive_backend: settings.carter_drive_backend,
       enable_cameras: settings.carter_enable_cameras,
       targets: null,
       targets_gps: null,
