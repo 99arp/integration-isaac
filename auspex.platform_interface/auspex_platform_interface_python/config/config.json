@@ -1,5 +1,6 @@
 {
    "camera_defaults": {
+      "DepthLayers": 1,
       "capture_settings": [
          {
             "auto_exposure_bias": 0,
@@ -79,61 +80,49 @@
       "tame_dome_exposure": -1.5,
       "tame_dome_intensity": 0.34999999999999998
    },
+   "enable_motion_bvh": true,
    "objects": {
+      "animals": [ ],
       "carters": [
          {
             "alt": 0,
+            "cmd_vel_topic": "/chipgt/irobot2/cmd_vel",
+            "control_mode": "waypoint",
+            "drive_backend": "cmd_vel",
+            "init_pos": [
+               0,
+               0,
+               0
+            ],
             "init_yaw": 0,
-            "lat": 47.836331999999999,
-            "lon": 11.614329999999999,
+            "lat": 47.837115395616237,
+            "lidar_far_range_m": 25,
+            "lidar_full_scan": true,
+            "lon": 11.616384307619818,
             "loop": false,
+            "min_clearance_m": 1,
+            "ros_namespace": "chipgt/irobot2",
+            "ros_topic_identifier": "chipgt/irobot2",
+            "spawn_in_glade": false,
             "speed": 1,
             "stage_prefix": "Carter_1",
-            "targets_gps": [
-               {
-                  "alt": 0,
-                  "lat": 47.836331999999999,
-                  "lon": 11.614329999999999
-               },
-               {
-                  "alt": 0,
-                  "lat": 47.836341999999995,
-                  "lon": 11.61434
-               },
-               {
-                  "alt": 0,
-                  "lat": 47.836331999999999,
-                  "lon": 11.61435
-               },
-               {
-                  "alt": 0,
-                  "lat": 47.836321999999996,
-                  "lon": 11.61434
-               }
-            ],
-            "usd_path": null
-         },
-         {
-            "alt": 0,
-            "init_yaw": 0,
-            "lat": 47.836351999999998,
-            "lon": 11.61434,
-            "loop": false,
-            "speed": 1,
-            "stage_prefix": "Carter_2",
+            "startup_settle_time_s": 1,
+            "targets": null,
             "targets_gps": null,
             "usd_path": null
          }
       ],
       "drones": [
          {
+            "aero_platform_id": "chipgt_mini1",
             "alt": 1,
             "camera_defaults": {
+               "DepthLayers": 1,
                "FPS": 10,
-               "Height": 240,
-               "Width": 320
+               "Height": 480,
+               "Width": 640
             },
-            "lat": 47.836312,
+            "lat": 47.837384888968735,
             "light": {
                "beam_enabled": false,
                "beam_length": 4,
@@ -160,8 +149,15 @@
                "servo_channel": 9,
                "width": 5
             },
-            "lon": 11.61436,
+            "lon": 11.615982828725659,
+            "min_clearance_m": 0.10000000000000001,
             "name": "Drone_1",
+            "position": [
+               0,
+               0.10000000000000001,
+               0
+            ],
+            "publish_pose_ros": true,
             "px4_log_zmq_port": 6001,
             "px4_mavlink_backend": {
                "enable_lockstep": false,
@@ -180,8 +176,8 @@
                "num_rotors": 4,
                "px4_autolaunch": true,
                "px4_dir": "/home/qnc/Desktop/PX4-Autopilot",
-               "update_rate": 60,
-               "vehicle_id": 1,
+               "update_rate": 30,
+               "vehicle_id": 4,
                "zero_position_armed": [
                   100,
                   100,
@@ -189,141 +185,35 @@
                   100
                ]
             },
+            "ros_topic_identifier": "chipgt/mini1",
             "sensors": {
                "cameras": [
                   {
-                     "Drone_1_followCamera": {
-                        "Pitch": -10,
-                        "Roll": 0,
-                        "X": -2,
-                        "Y": 0,
-                        "Yaw": 0,
-                        "Z": -0.5,
-                        "fov": 90,
-                        "name": "Drone_1_followCamera",
-                        "publish_rate": 30,
-                        "publisher": "both",
-                        "resolution": [
-                           640,
-                           480
-                        ],
-                        "ros2_topic": "/drone_1/follow_camera/image_raw",
-                        "type": "camera",
-                        "zmq_port": 5555
-                     }
-                  },
-                  {
-                     "Drone_1_stereoDepth": {
-                        "Pitch": 0,
+                     "mini1_frontCamera": {
+                        "Pitch": -90,
                         "Roll": 0,
                         "X": 0.14999999999999999,
                         "Y": 0,
                         "Yaw": 0,
                         "Z": 0,
-                        "baseline_mm": 55,
                         "fov": 90,
-                        "name": "Drone_1_stereoDepth",
-                        "publish_rate": 30,
+                        "name": "mini1_frontCamera",
+                        "publish_rate": 10,
                         "publisher": "ros",
                         "resolution": [
                            640,
                            480
                         ],
-                        "ros2_topic_depth": "/drone_1/stereo_depth/depth",
-                        "ros2_topic_rgb": "/drone_1/stereo_depth/rgb",
-                        "type": "stereo_depth"
+                        "ros2_topic": "/chipgt/mini1/front_camera/image_raw",
+                        "type": "camera",
+                        "zmq_port": 5556
                      }
                   }
                ],
-               "publish_mode": "both",
+               "publish_mode": "ros",
                "zmq_base_port": 5555
-            }
-         },
-         {
-            "alt": 1,
-            "camera_defaults": {
-               "FPS": 10,
-               "Height": 240,
-               "Width": 320
             },
-            "lat": 47.836362000000001,
-            "lon": 11.614409999999999,
-            "name": "Drone_2",
-            "px4_log_zmq_port": 6002,
-            "px4_mavlink_backend": {
-               "enable_lockstep": false,
-               "input_offset": [
-                  0,
-                  0,
-                  0,
-                  0
-               ],
-               "input_scaling": [
-                  1000,
-                  1000,
-                  1000,
-                  1000
-               ],
-               "num_rotors": 4,
-               "px4_autolaunch": true,
-               "px4_dir": "/home/qnc/Desktop/PX4-Autopilot",
-               "update_rate": 60,
-               "vehicle_id": 2,
-               "zero_position_armed": [
-                  100,
-                  100,
-                  100,
-                  100
-               ]
-            },
-            "sensors": {
-               "cameras": [
-                  {
-                     "Drone_2_followCamera": {
-                        "Pitch": -10,
-                        "Roll": 0,
-                        "X": -2,
-                        "Y": 0,
-                        "Yaw": 0,
-                        "Z": -0.5,
-                        "fov": 90,
-                        "name": "Drone_2_followCamera",
-                        "publish_rate": 30,
-                        "publisher": "both",
-                        "resolution": [
-                           640,
-                           480
-                        ],
-                        "ros2_topic": "/drone_2/follow_camera/image_raw",
-                        "type": "camera",
-                        "zmq_port": 5558
-                     }
-                  },
-                  {
-                     "Drone_2_frontCamera": {
-                        "Pitch": 0,
-                        "Roll": 0,
-                        "X": 0.14999999999999999,
-                        "Y": 0,
-                        "Yaw": 0,
-                        "Z": 0,
-                        "fov": 90,
-                        "name": "Drone_2_frontCamera",
-                        "publish_rate": 30,
-                        "publisher": "both",
-                        "resolution": [
-                           640,
-                           480
-                        ],
-                        "ros2_topic": "/drone_2/front_camera/image_raw",
-                        "type": "camera",
-                        "zmq_port": 5559
-                     }
-                  }
-               ],
-               "publish_mode": "both",
-               "zmq_base_port": 5555
-            }
+            "spawn_in_glade": false
          }
       ],
       "forest": {
@@ -331,8 +221,7 @@
             20,
             20
          ],
-         "canopy_density_per_m2": 0.05,
-         "canopy_max_instances": 500,
+         "canopy_density_per_m2": 0.0040000000000000001,
          "canopy_height_range_m": [
             10,
             30
@@ -341,8 +230,9 @@
             0.29999999999999999,
             1.1499999999999999
          ],
+         "canopy_max_instances": 80,
          "canopy_min_spacing_m": 3,
-         "canopy_random_yaw": false,
+         "canopy_random_yaw": true,
          "debris_cluster_density_per_m2": 0.00059999999999999995,
          "debris_cluster_radius_m": 2,
          "debris_cluster_size_range": [
@@ -360,7 +250,7 @@
          "debris_models": [ ],
          "debris_prototype_root": "DebrisPrototypes",
          "debris_random_yaw": true,
-         "disc_z_offset_m": 0.5,
+         "disc_z_offset_m": 0.01,
          "glade_disc_height_m": 0.029999999999999999,
          "glade_grass_density_per_m2": 0.40000000000000002,
          "glade_grass_instancer_path": "GladeGrassInstancer",
@@ -372,11 +262,29 @@
          "glade_grass_min_spacing_m": 0.40000000000000002,
          "glade_grass_prototype_root": "GladeGrassPrototypes",
          "glade_grass_random_yaw": true,
-         "glade_grass_ring_width_m": 1.5,
+         "glade_grass_ring_width_m": 0,
+         "glade_grass_scale_multiplier": 1,
          "glade_material_mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
          "glade_material_path": "/World/Looks/GladeMulchWet",
          "glade_material_sub_id": "Mulch_Wet",
          "glade_use_discs": false,
+         "glades": [
+            {
+               "center": [
+                  0,
+                  0.10000000000000001
+               ],
+               "radius": 6
+            },
+            {
+               "center": [
+                  0,
+                  0
+               ],
+               "radius": 6
+            }
+         ],
+         "glades_enabled": true,
          "glades_gps": [
             {
                "lat": 47.836312,
@@ -389,21 +297,24 @@
                "radius_m": 4
             }
          ],
-         "grass_density_per_m2": 0.1,
+         "glades_visible": false,
+         "grass_density_per_m2": 0.10000000000000001,
          "grass_instancer_path": "GrassInstancer",
          "grass_jitter_range_m": [
             0.69999999999999996,
             1.2
          ],
-         "grass_max_instances": 3000,
+         "grass_max_instances": 0,
          "grass_min_spacing_m": 0.5,
          "grass_models": [
-            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Fountain_Grass_Short.usd",
-            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Pampas_Grass.usd",
-            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Switchgrass.usd"
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Grass_Short_A.usd",
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Grass_Short_B.usd",
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Grass_Trimmed_A.usd"
          ],
          "grass_prototype_root": "GrassPrototypes",
          "grass_random_yaw": true,
+         "grass_remove_collision": true,
+         "grass_scale_multiplier": 0.01,
          "instancer_path": "Instancer",
          "max_slope_deg": 30,
          "oversample_factor": 1.6000000000000001,
@@ -420,6 +331,7 @@
          "pond_grass_random_yaw": true,
          "pond_grass_ring_count": 10,
          "pond_grass_ring_width_m": 1.5,
+         "pond_grass_scale_multiplier": 1,
          "pond_material_color": [
             0.10000000000000001,
             0.34999999999999998,
@@ -432,6 +344,7 @@
          "pond_material_roughness": 0.050000000000000003,
          "pond_material_sub_id": "Water_Murky_Perlinwaves_Green_Pond",
          "pond_use_discs": false,
+         "ponds_enabled": false,
          "ponds_gps": [
             {
                "lat": 47.836411999999996,
@@ -444,6 +357,7 @@
                "radius_m": 3
             }
          ],
+         "ponds_visible": false,
          "prototype_root": "Prototypes",
          "river_exclusion_dist": 10,
          "river_path": "/World/River",
@@ -454,29 +368,29 @@
             {
                "center": {
                   "alt": 25,
-                  "lat": 47.836891,
-                  "lon": 11.615248
+                  "lat": 47.837834044556232,
+                  "lon": 11.616651960215924
                },
                "corners": [
                   {
                      "alt": 25,
-                     "lat": 47.836824,
-                     "lon": 11.615147
+                     "lat": 47.837665611210923,
+                     "lon": 11.616401035907074
                   },
                   {
                      "alt": 25,
-                     "lat": 47.836824,
-                     "lon": 11.615349
+                     "lat": 47.837665611210923,
+                     "lon": 11.616902884524773
                   },
                   {
                      "alt": 25,
-                     "lat": 47.836958,
-                     "lon": 11.615349
+                     "lat": 47.83800247790154,
+                     "lon": 11.616902884524773
                   },
                   {
                      "alt": 25,
-                     "lat": 47.836958,
-                     "lon": 11.615147
+                     "lat": 47.83800247790154,
+                     "lon": 11.616401035907074
                   }
                ],
                "visible": false
@@ -484,29 +398,29 @@
             {
                "center": {
                   "alt": 25,
-                  "lat": 47.836891,
-                  "lon": 11.614712
+                  "lat": 47.837834044556232,
+                  "lon": 11.615313697235395
                },
                "corners": [
                   {
                      "alt": 25,
-                     "lat": 47.836824,
-                     "lon": 11.614611
+                     "lat": 47.837665611210923,
+                     "lon": 11.615062772926546
                   },
                   {
                      "alt": 25,
-                     "lat": 47.836824,
-                     "lon": 11.614813
+                     "lat": 47.837665611210923,
+                     "lon": 11.615564621544245
                   },
                   {
                      "alt": 25,
-                     "lat": 47.836958,
-                     "lon": 11.614813
+                     "lat": 47.83800247790154,
+                     "lon": 11.615564621544245
                   },
                   {
                      "alt": 25,
-                     "lat": 47.836958,
-                     "lon": 11.614611
+                     "lat": 47.83800247790154,
+                     "lon": 11.615062772926546
                   }
                ],
                "visible": false
@@ -514,29 +428,29 @@
             {
                "center": {
                   "alt": 25,
-                  "lat": 47.836531,
-                  "lon": 11.615248
+                  "lat": 47.836935733381239,
+                  "lon": 11.616651960215924
                },
                "corners": [
                   {
                      "alt": 25,
-                     "lat": 47.836464,
-                     "lon": 11.615147
+                     "lat": 47.83676730003593,
+                     "lon": 11.616401035907074
                   },
                   {
                      "alt": 25,
-                     "lat": 47.836464,
-                     "lon": 11.615349
+                     "lat": 47.83676730003593,
+                     "lon": 11.616902884524773
                   },
                   {
                      "alt": 25,
-                     "lat": 47.836598,
-                     "lon": 11.615349
+                     "lat": 47.837104166726547,
+                     "lon": 11.616902884524773
                   },
                   {
                      "alt": 25,
-                     "lat": 47.836598,
-                     "lon": 11.615147
+                     "lat": 47.837104166726547,
+                     "lon": 11.616401035907074
                   }
                ],
                "visible": false
@@ -544,29 +458,29 @@
             {
                "center": {
                   "alt": 25,
-                  "lat": 47.836531,
-                  "lon": 11.614712
+                  "lat": 47.836935733381239,
+                  "lon": 11.615313697235395
                },
                "corners": [
                   {
                      "alt": 25,
-                     "lat": 47.836464,
-                     "lon": 11.614611
+                     "lat": 47.83676730003593,
+                     "lon": 11.615062772926546
                   },
                   {
                      "alt": 25,
-                     "lat": 47.836464,
-                     "lon": 11.614813
+                     "lat": 47.83676730003593,
+                     "lon": 11.615564621544245
                   },
                   {
                      "alt": 25,
-                     "lat": 47.836598,
-                     "lon": 11.614813
+                     "lat": 47.837104166726547,
+                     "lon": 11.615564621544245
                   },
                   {
                      "alt": 25,
-                     "lat": 47.836598,
-                     "lon": 11.614611
+                     "lat": 47.837104166726547,
+                     "lon": 11.615062772926546
                   }
                ],
                "visible": false
@@ -578,215 +492,199 @@
             0.80000000000000004,
             1.3
          ],
-         "shrubs_max_instances": 500,
+         "shrubs_max_instances": 0,
          "shrubs_min_spacing_m": 1.5,
          "shrubs_model": [
             "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Meadowlark.usd",
-            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Privet.usd"
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Privet.usd",
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Prairie_Dropseed.usd",
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Pampas_Grass.usd",
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Shrub/Switchgrass.usd"
          ],
          "shrubs_prototype_root": "ShrubPrototypes",
          "shrubs_random_yaw": true,
+         "shrubs_remove_collision": true,
+         "shrubs_scale_multiplier": 1,
          "terrain_path": "/World/Terrain",
          "tile_target_count": 20,
          "tree_models": [
-            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Plant_Tropical/Cuban_Royal_Palm.usd",
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Gray_Birch.usd",
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Gray_Birch_fall.usd",
             "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Largetooth_Aspen.usd",
             "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation/Trees/Golden_Chain.usd"
          ],
          "type": "forest"
       },
-      "people": [
+      "objects": [
          {
-            "alt": 0.10000000000000001,
-            "character_name": "male_adult_police_04",
-            "lat": 47.836382,
-            "lon": 11.61439,
-            "loop": false,
-            "speed": 1,
-            "stage_prefix": "Person_1",
-            "targets_gps": [
-               {
-                  "alt": 0.10000000000000001,
-                  "lat": 47.836382,
-                  "lon": 11.61439
-               },
-               {
-                  "alt": 0.10000000000000001,
-                  "lat": 47.836391999999996,
-                  "lon": 11.6144
-               },
-               {
-                  "alt": 0.10000000000000001,
-                  "lat": 47.836382,
-                  "lon": 11.614409999999999
-               },
-               {
-                  "alt": 0.10000000000000001,
-                  "lat": 47.836371999999997,
-                  "lon": 11.6144
-               }
-            ]
+            "init_pos": [
+               -2.5,
+               -2.5,
+               0
+            ],
+            "init_yaw": 0,
+            "pose_publish_hz": 10,
+            "publish_pose_ros": true,
+            "scale": 0.90000000000000002,
+            "snap_to_terrain": true,
+            "source_up_axis": "Y",
+            "spawn_in_glade": false,
+            "stage_prefix": "bear_trap_1",
+            "target_length_m": 0.45000000000000001,
+            "usd_path": "/home/qnc/Desktop/3dModels/bear_trap.usdz",
+            "z_offset_m": 0
          },
          {
-            "alt": 0.10000000000000001,
-            "character_name": "male_adult_police_04",
-            "lat": 47.836402,
-            "lon": 11.6144,
-            "loop": false,
-            "speed": 1,
-            "stage_prefix": "Person_2",
-            "targets_gps": [
-               {
-                  "alt": 0.10000000000000001,
-                  "lat": 47.836402,
-                  "lon": 11.6144
-               },
-               {
-                  "alt": 0.10000000000000001,
-                  "lat": 47.836411999999996,
-                  "lon": 11.614409999999999
-               },
-               {
-                  "alt": 0.10000000000000001,
-                  "lat": 47.836402,
-                  "lon": 11.614419999999999
-               },
-               {
-                  "alt": 0.10000000000000001,
-                  "lat": 47.836391999999996,
-                  "lon": 11.614409999999999
-               }
-            ]
+            "init_pos": [
+               0.5,
+               2.5,
+               0
+            ],
+            "init_yaw": 0.80000000000000004,
+            "pose_publish_hz": 10,
+            "publish_pose_ros": true,
+            "scale": 1,
+            "snap_to_terrain": true,
+            "source_up_axis": "Y",
+            "spawn_in_glade": false,
+            "stage_prefix": "bear_trap_2",
+            "target_length_m": 0.45000000000000001,
+            "usd_path": "/home/qnc/Desktop/3dModels/bear_trap.usdz",
+            "z_offset_m": 0
          },
          {
-            "alt": 0.10000000000000001,
-            "character_name": "male_adult_police_04",
-            "lat": 47.836421999999999,
-            "lon": 11.614409999999999,
-            "loop": false,
-            "speed": 1,
-            "stage_prefix": "Person_3",
-            "targets_gps": null
-         },
-         {
-            "alt": 0.10000000000000001,
-            "character_name": "male_adult_police_04",
-            "lat": 47.836441999999998,
-            "lon": 11.614419999999999,
-            "loop": false,
-            "speed": 1,
-            "stage_prefix": "Person_4",
-            "targets_gps": null
-         },
-         {
-            "alt": 0.10000000000000001,
-            "character_name": "male_adult_police_04",
-            "lat": 47.836461999999997,
-            "lon": 11.61443,
-            "loop": false,
-            "speed": 1,
-            "stage_prefix": "Person_5",
-            "targets_gps": null
+            "init_pos": [
+               3,
+               0.5,
+               0
+            ],
+            "init_yaw": 0.34999999999999998,
+            "pose_publish_hz": 10,
+            "publish_pose_ros": true,
+            "scale": 0.90000000000000002,
+            "snap_to_terrain": true,
+            "source_up_axis": "Y",
+            "spawn_in_glade": false,
+            "stage_prefix": "bear_trap_3",
+            "target_length_m": 0.45000000000000001,
+            "usd_path": "/home/qnc/Desktop/3dModels/bear_trap.usdz",
+            "z_offset_m": 0
          }
       ],
+      "people": [ ],
       "terrain_config": {
-         "aoi_length_m": 100,
-         "aoi_width_m": 100,
+         "aoi_length_m": 250,
+         "aoi_width_m": 250,
          "bank_softness_m": 10,
          "carve_depth_m": 5,
          "dem_type": "COP30",
          "edge_falloff_m": 0,
          "edge_falloff_power": 1.6000000000000001,
          "ground_blend": {
-            "base_freq": 6,
+            "base_freq": 3,
             "coverages": [
-               0.28000000000000003,
-               0.12,
+               0.26000000000000001,
+               0.26000000000000001,
                0.12
             ],
-            "layers": [
-               {
-                  "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-                  "sub_id": "Ground_Aggregate_Heavy_Moss"
-               },
-               {
-                  "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-                  "sub_id": "Mulch_Dry"
-               },
-               {
-                  "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-                  "sub_id": "Ground_Aggregate_Slightly_Mossy"
-               },
-               {
-                  "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-                  "sub_id": "Ground_Aggregate_Exposed"
-               }
+            "layer_scales": [
+               1,
+               1.2,
+               1.3999999999999999,
+               1.8
             ],
-            "mask_macro_scale": 0.14999999999999999,
+            "layers": [
+               "GroundAggExposed",
+               "GroundAggSlightMoss",
+               "SoilRocky",
+               "GroundAggHeavyMoss"
+            ],
+            "mask_macro_scale": 1,
+            "mask_randomize_uv": false,
             "mask_res": 1024,
+            "mask_uv_primvar": "terrain_mask_uv",
+            "masks_dir": "terrain_blend_masks",
+            "name_prefix": "terrain",
             "octaves": 5,
-            "seed": 42,
-            "softness": 0.080000000000000002,
-            "uv_primvar": "st"
+            "seed": 117,
+            "softness": 0.12,
+            "use_terrain_masks": true,
+            "uv_primvar": "st",
+            "write_displacement_volume": false
          },
          "ground_materials": [
             {
-               "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-               "name": "MulchDry",
-               "path": "/World/Looks/MulchDry",
-               "sub_id": "Mulch_Dry"
+               "mdl_url": "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/Base/Natural/Grass_Countryside.mdl",
+               "name": "GroundAggExposed",
+               "path": "/World/Looks/GroundAggExposed",
+               "sub_id": "Grass_Countryside"
             },
             {
-               "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-               "name": "MulchWet",
-               "path": "/World/Looks/MulchWet",
-               "sub_id": "Mulch_Wet"
+               "mdl_url": "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/Base/Natural/Sand.mdl",
+               "name": "GroundAggSlightMoss",
+               "path": "/World/Looks/GroundAggSlightMoss",
+               "sub_id": "Sand"
             },
             {
-               "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Mulch.mdl",
-               "name": "MulchSun",
-               "path": "/World/Looks/MulchSun",
-               "sub_id": "Mulch_Sun"
+               "mdl_url": "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/Base/Natural/Soil_Rocky.mdl",
+               "name": "SoilRocky",
+               "path": "/World/Looks/SoilRocky",
+               "sub_id": "Soil_Rocky"
             },
             {
-               "mdl_url": "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2/Ground/Ground_Aggregate_Exposed.mdl",
-               "name": "Leaves",
-               "path": "/World/Looks/Leaves",
-               "sub_id": "ground_leaves_green"
+               "mdl_url": "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/Base/Natural/Dirt.mdl",
+               "name": "GroundAggHeavyMoss",
+               "path": "/World/Looks/GroundAggHeavyMoss",
+               "sub_id": "Dirt"
             }
          ],
+         "ground_uv_tile_size_m": 10,
+         "ignore_heightmap": true,
          "lat": 47.836261999999998,
          "lon": 11.61431,
          "material_path": "/World/Looks/TerrainMaterial",
          "origin_alt": 0,
-         "origin_is_center": false,
+         "origin_is_center": true,
          "ot_api_key": "68cf219537c227f22ffb6b94b9ba34f4",
          "pixel_size_m": 1,
          "prim_path": "/World/Terrain",
          "river_width_m": 10,
          "temp_output_dir": "cache",
-         "use_gps_positions": true,
+         "terrain_smooth_sigma_px": 1.6000000000000001,
+         "use_gps_positions": false,
          "use_utm": true,
          "yaw_deg": 0
       }
    },
-   "physics_hz": 60,
+   "physics_hz": 30,
+   "render_hz": 30,
+   "render_quality": "medium",
    "scene_cache": {
       "dir": "cache",
       "enabled": true
+   },
+   "spawn_objects": {
+      "on_play": true
    },
    "startup_view": {
       "focus_on_play": true,
       "perspective_camera_path": "/OmniverseKit_Persp",
       "target_name": null,
-      "target_prim_path": null
-   },
-   "spawn_objects": {
-      "on_play": false
+      "target_prim_path": "/World/Drones/Drone_1"
    },
    "world_manager": {
+      "add_service": "/world_manager/add",
+      "aero": {
+         "container": "vas_primum",
+         "container_home_root": "/tmp/world_manager_aero",
+         "enable_rtsp": false,
+         "enabled": true,
+         "host_log_dir": "/tmp/auspex_aero",
+         "log_level": "info"
+      },
       "enabled": true,
       "node_name": "world_manager",
+      "remove_service": "/world_manager/remove",
       "spawn_service": "/world_manager/spawn",
       "spawn_topic": "/world_manager/spawn_string"
    }

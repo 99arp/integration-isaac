@@ -7,6 +7,7 @@ function(settings)
     lat: settings.aoi_lat,
     lon: settings.aoi_lon,
     origin_alt: 0.0,
+    origin_is_center: settings.terrain_origin_is_center,
     yaw_deg: 0.0,
     use_utm: settings.terrain_use_utm,
     use_gps_positions: settings.use_gps_positions,

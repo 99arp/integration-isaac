@@ -1,4 +1,5 @@
 import asyncio
+import math
 from pathlib import Path
 from typing import Any, Dict, List
 import re
@@ -13,6 +14,8 @@ from scipy.spatial.transform import Rotation
 import carb
 import rclpy
 from geometry_msgs.msg import PoseStamped
+from nav_msgs.msg import Odometry
+from std_msgs.msg import Bool
 from pegasus.simulator.logic.vehicle_manager import VehicleManager
 from .sensors.camera import CameraSensor
 from .sensors.stereo_depth_camera import StereoDepthCameraSensor
@@ -21,6 +24,10 @@ from .drone_light import DroneLight
 from .drone_controller import DroneController
 from ..utils.px4_launcher_tool_mux import PX4LaunchToolMuxed
 from ..utils.log_publisher import LogPublisher
+
+
+def _stamp_seconds(stamp) -> float:
+    return float(stamp.sec) + (float(stamp.nanosec) * 1e-9)
 
 
 class Drone:
@@ -54,7 +61,14 @@ class Drone:
         self._quad: Multirotor | None = None
         self._node = None
         self.pose_publisher = None
+        self.odom_publishers: List[Any] = []
+        self.is_flying_publisher = None
         self._pose_callback_name = None
+        self._previous_odom_sample = None
+        self._ground_reference_z = None
+        self._is_flying_altitude_threshold_m = float(
+            drone_config.get("is_flying_altitude_threshold_m", 0.2)
+        )
         self.spawn()
 
     def spawn(self):
@@ -390,6 +404,15 @@ class Drone:
             f"/{self.ros_topic_identifier}/pose",
             10,
         )
+        self.odom_publishers = [
+            self._node.create_publisher(Odometry, f"/{self.ros_topic_identifier}/odometry", 10),
+            self._node.create_publisher(Odometry, f"/{self.ros_topic_identifier}/odom", 10),
+        ]
+        self.is_flying_publisher = self._node.create_publisher(
+            Bool,
+            f"/{self.ros_topic_identifier}/is_flying",
+            10,
+        )
 
     def _register_pose_callback(self) -> None:
         if not self._publish_pose_ros or self._quad is None:
@@ -435,6 +458,38 @@ class Drone:
             msg.pose.orientation.z = float(quat[2])
             msg.pose.orientation.w = float(quat[3])
             self.pose_publisher.publish(msg)
+
+            odom = Odometry()
+            odom.header = msg.header
+            odom.child_frame_id = str(self.ros_topic_identifier).strip("/").split("/")[-1] or self._drone_name
+            odom.pose.pose = msg.pose
+
+            position = (
+                float(pos[0]),
+                float(pos[1]),
+                float(pos[2]),
+            )
+            stamp_sec = _stamp_seconds(msg.header.stamp)
+            previous = self._previous_odom_sample
+            if previous is not None:
+                previous_stamp, previous_position = previous
+                dt = stamp_sec - previous_stamp
+                if math.isfinite(dt) and dt > 1e-6:
+                    odom.twist.twist.linear.x = (position[0] - previous_position[0]) / dt
+                    odom.twist.twist.linear.y = (position[1] - previous_position[1]) / dt
+                    odom.twist.twist.linear.z = (position[2] - previous_position[2]) / dt
+            self._previous_odom_sample = (stamp_sec, position)
+
+            for publisher in self.odom_publishers:
+                publisher.publish(odom)
+
+            if self._ground_reference_z is None:
+                self._ground_reference_z = position[2]
+            is_flying = Bool()
+            is_flying.data = (
+                position[2] - float(self._ground_reference_z)
+            ) > self._is_flying_altitude_threshold_m
+            self.is_flying_publisher.publish(is_flying)
         except Exception as e:
             carb.log_warn(f"Failed to publish pose for {self._drone_name}: {e}")
     
@@ -535,6 +590,10 @@ class Drone:
                 finally:
                     self._node = None
                     self.pose_publisher = None
+                    self.odom_publishers = []
+                    self.is_flying_publisher = None
+                    self._previous_odom_sample = None
+                    self._ground_reference_z = None
 
             self._sensors = []
             self._drone_backend = None

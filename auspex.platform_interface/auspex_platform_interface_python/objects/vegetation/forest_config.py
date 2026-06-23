@@ -233,8 +233,8 @@ def forest_config_from_dict(d: dict, geo_converter=None) -> ForestConfig:
     ponds_in = d.get("ponds", []) if ponds_enabled else []
     search_areas_in = d.get("search_areas", [])
 
-    if glades_enabled and (not glades_in) and d.get("glades_gps"):
-        glades_in = []
+    if glades_enabled and d.get("glades_gps") and (geo_converter is not None or not glades_in):
+        glades_in = list(glades_in)
         for g in d.get("glades_gps", []):
             center_xy, radius = _gps_entry_to_local(g)
             glades_in.append({"center": center_xy, "radius": radius})

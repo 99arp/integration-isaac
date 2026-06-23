@@ -34,31 +34,63 @@ local configs = {
   },
 
   // APE/Webots parity scene for WORLD=isaac:
-  // one UAV ranger (mini1) and one UGV ranger (irobot2) in the same 250 m
-  // square used by chipgt_bringup/teams/isaac.json. The Isaac extension owns
-  // the static spawn; ape_e2e starts ROS managers after /world_manager/ready.
+  // one UAV ranger (mini1) and one UGV ranger (irobot2) in the backend local
+  // frame. The Isaac extension owns the static spawn; ape_e2e starts ROS
+  // managers after /world_manager/ready.
   integration_config: {
     lat: 47.836262,
     lon: 11.614310,
     aoi_size_m: 250,
+    terrain_origin_is_center: true,
+    use_gps_positions: false,
+    drone_spawn_in_glade: false,
+    carter_spawn_in_glade: false,
+    forest_glades_enabled: true,
+    forest_ponds_enabled: false,
     use_heightmap: false,
-    camera_fps: 10,
-    camera_width: 640,
+    camera_fps: 5,
+    camera_width: 640, // 640x480
     camera_height: 480,
-    physics_hz: 100,
+    carter_enable_cameras: false,
+    physics_hz: 60,
     render_hz: 30,
-    render_quality: "medium",
+    render_quality: "low",
     num_drones: 1,
     num_people: 0,
     num_carters: 1,
+    // Keep the integration launch area tree-free. With a single canopy tree, the
+    // visible/colliding tree can end up at the UAV/Carter start, including via
+    // prototype authoring.
     canopy_density_per_m2: 0.0,
     canopy_max_instances: 0,
     grass_max_instances: 0,
     shrubs_max_instances: 0,
+    forest_spawn_clearings_enabled: true,
+    forest_spawn_clearance_radius_m: 6.0,
+    forest_glade_grass_ring_width_m: 0.0,
     spawn_on_play: true,
     team_namespace: "chipgt",
     drone_agent_names: ["mini1"],
     carter_agent_names: ["irobot2"],
+    // The backend gives both agents the same logical init waypoint at the local
+    // origin. Keep that Webots/AUSPEX KNOW frame, but physically deconflict the
+    // spawned vehicles. Leave enough clearance for the Iris body and landing
+    // gear; too-low spawn clearance can let physics settle the vehicle upside
+    // down before takeoff.
+    drone_positions: [[0.0, 1.0, 0.0]],
+    drone_min_clearance_m: 0.1,
+    carter_positions: [[0.0, 0.0, 0.0]],
+    // Match chipgt_bringup/scripts/tree_poses.json, which the Webots-style
+    // IRL environment manager writes into AUSPEX KNOW as fixed objectives.
+    object_positions: {
+      bear_trap_1: [-2.5, -2.5, 0.0],
+      bear_trap_2: [0.5, 2.5, 0.0],
+      bear_trap_3: [3.0, 0.5, 0.0],
+    },
+    animal_positions: {
+      Elephant_1: [-12.0, 10.0, 0.0],
+      Zebra_1: [14.0, -9.0, 0.0],
+    },
     uav_vehicle_id_base: 4,
     demo_animals_enabled: false,
     demo_objects_enabled: true,
@@ -143,8 +175,9 @@ local settings = {
   drone_camera_width: demo.camera_width,
   drone_camera_height: demo.camera_height,
   drone_depth_layers: 1,
-  carter_lidar_far_range_m: 5.0,
+  carter_lidar_far_range_m: 25.0,
   carter_lidar_full_scan: true,
+  carter_enable_cameras: optional("carter_enable_cameras", true),
   enable_motion_bvh: true,
 
   // Common boolean toggles. Keep the user-facing on/off switches here.
@@ -156,11 +189,13 @@ local settings = {
   drone_agent_names: optional("drone_agent_names", []),
   carter_agent_names: optional("carter_agent_names", []),
   uav_vehicle_id_base: optional("uav_vehicle_id_base", 1),
+  drone_min_clearance_m: optional("drone_min_clearance_m", 1.0),
   demo_animals_enabled: optional("demo_animals_enabled", true),
   demo_objects_enabled: optional("demo_objects_enabled", true),
   enable_follow_cameras: false,
-  use_gps_positions: true,
-  gps_clamp_to_aoi: true,
+  use_gps_positions: optional("use_gps_positions", true),
+  gps_clamp_to_aoi: optional("gps_clamp_to_aoi", true),
+  terrain_origin_is_center: optional("terrain_origin_is_center", false),
   searchlight_enable_color_temperature: true,
   searchlight_beam_enabled: false,
   front_camera_zmq_publisher: false,
@@ -174,14 +209,17 @@ local settings = {
   px4_enable_lockstep: false,
   drone_publish_pose_ros: true,
   animal_publish_pose_ros: true,
-  drone_spawn_in_glade: true,
+  drone_spawn_in_glade: optional("drone_spawn_in_glade", true),
   people_spawn_in_glade: true,
-  carter_spawn_in_glade: true,
+  carter_spawn_in_glade: optional("carter_spawn_in_glade", true),
   people_loop_targets: true,
   carter_loop_targets: false,
   forest_canopy_random_yaw: true,
-  forest_glades_enabled: true,
-  forest_ponds_enabled: true,
+  forest_glades_enabled: optional("forest_glades_enabled", true),
+  forest_ponds_enabled: optional("forest_ponds_enabled", true),
+  forest_spawn_clearings_enabled: optional("forest_spawn_clearings_enabled", false),
+  forest_spawn_clearance_radius_m: optional("forest_spawn_clearance_radius_m", 6.0),
+  forest_glade_grass_ring_width_m: optional("forest_glade_grass_ring_width_m", 1.5),
   forest_glade_grass_random_yaw: true,
   forest_glade_use_discs: false,
   forest_glades_visible: false,
@@ -204,6 +242,10 @@ local settings = {
   distant_light_disable_fog_interaction: false,
   dome_light_enabled: false,
   scene_cache_enabled: true,
+  drone_positions: optional("drone_positions", null),
+  carter_positions: optional("carter_positions", null),
+  object_positions: optional("object_positions", {}),
+  animal_positions: optional("animal_positions", {}),
 };
 
 local terrain = terrainSection(settings);
@@ -215,6 +257,24 @@ local agent_name(names, i, fallback) =
   if std.length(names) >= i then names[i - 1] else fallback;
 
 local agent_ns(name) = settings.team_namespace + "/" + name;
+
+local indexed_or_null(values, i) =
+  if values != null && std.length(values) >= i then values[i - 1] else null;
+
+local field_if(name, value) =
+  if value == null then {} else { [name]: value };
+
+local object_position_fields(name, fallback) =
+  if std.objectHas(settings.object_positions, name) then
+    { init_pos: settings.object_positions[name] }
+  else
+    fallback;
+
+local animal_position_fields(name, fallback) =
+  if std.objectHas(settings.animal_positions, name) then
+    { init_pos: settings.animal_positions[name] }
+  else
+    fallback;
 
 local front_camera(agent, ns, i) = {
   [agent + "_frontCamera"]: {
@@ -239,18 +299,20 @@ local droneConfig = droneConfigRaw {
   drones: [
     local agent = agent_name(settings.drone_agent_names, i, "drone_" + std.toString(i));
     local ns = agent_ns(agent);
+    local spawn_position = indexed_or_null(settings.drone_positions, i);
     droneConfigRaw.drones[i - 1] + {
       ros_topic_identifier: ns,
       aero_platform_id: settings.team_namespace + "_" + agent,
       px4_mavlink_backend: droneConfigRaw.drones[i - 1].px4_mavlink_backend + {
         vehicle_id: settings.uav_vehicle_id_base + i - 1,
       },
+      min_clearance_m: settings.drone_min_clearance_m,
       sensors: {
         publish_mode: settings.default_publish_mode,
         zmq_base_port: settings.base_port,
         cameras: [front_camera(agent, ns, i)],
       },
-    }
+    } + field_if("position", spawn_position)
     for i in std.range(1, std.length(droneConfigRaw.drones))
   ],
 };
@@ -259,13 +321,18 @@ local characterConfig = characterConfigRaw {
   carters: [
     local agent = agent_name(settings.carter_agent_names, i, "irobot" + std.toString(i));
     local ns = agent_ns(agent);
+    local spawn_position = indexed_or_null(settings.carter_positions, i);
     characterConfigRaw.carters[i - 1] + {
       ros_namespace: ns,
       ros_topic_identifier: ns,
       cmd_vel_topic: "/" + ns + "/cmd_vel",
-      control_mode: "ros2",
+      control_mode: "waypoint",
       drive_backend: "cmd_vel",
-    }
+      enable_cameras: settings.carter_enable_cameras,
+      targets: null,
+      targets_gps: null,
+      loop: false,
+    } + field_if("init_pos", spawn_position)
     for i in std.range(1, std.length(characterConfigRaw.carters))
   ],
 };
@@ -381,9 +448,11 @@ local characterConfig = characterConfigRaw {
       {
         stage_prefix: "Elephant_1",
         usd_path: "/home/qnc/Desktop/3dModels/Elephant.usdz",
-        lat: demo.lat + 0.0001,
+      } + animal_position_fields("Elephant_1", {
+        lat: demo.lat + 0.001,
         lon: demo.lon,
         alt: 0.0,
+      }) + {
         init_yaw: 0.0,
         target_height_m: 1.85,  // white rhino shoulder height
         source_up_axis: "Y",
@@ -396,9 +465,11 @@ local characterConfig = characterConfigRaw {
       {
         stage_prefix: "Zebra_1",
         usd_path: "/home/qnc/Desktop/3dModels/Zebra.usdz",
-        lat: demo.lat - 0.0001,
+      } + animal_position_fields("Zebra_1", {
+        lat: demo.lat - 0.001,
         lon: demo.lon,
         alt: 0.0,
+      }) + {
         init_yaw: 1.5708,
         target_height_m: 1.4,  // zebra shoulder height
         source_up_axis: "Y",
@@ -424,9 +495,11 @@ local characterConfig = characterConfigRaw {
       {
         stage_prefix: "bear_trap_1",
         usd_path: "/home/qnc/Desktop/3dModels/bear_trap.usdz",
+      } + object_position_fields("bear_trap_1", {
         lat: demo.lat + 0.000020,
         lon: demo.lon + 0.000015,
         alt: 0.0,
+      }) + {
         init_yaw: 0.0,
         target_length_m: 0.45,
         scale: 0.90,
@@ -440,9 +513,11 @@ local characterConfig = characterConfigRaw {
       {
         stage_prefix: "bear_trap_2",
         usd_path: "/home/qnc/Desktop/3dModels/bear_trap.usdz",
+      } + object_position_fields("bear_trap_2", {
         lat: demo.lat - 0.000020,
         lon: demo.lon + 0.000015,
         alt: 0.0,
+      }) + {
         init_yaw: 0.8,
         target_length_m: 0.45,
         scale: 1.00,
@@ -454,15 +529,16 @@ local characterConfig = characterConfigRaw {
         pose_publish_hz: 10.0,
       },
 
-      // Axe: overall length around 70-90 cm.
       {
-        stage_prefix: "axe_1",
-        usd_path: "/home/qnc/Desktop/3dModels/axe.usdz",
+        stage_prefix: "bear_trap_3",
+        usd_path: "/home/qnc/Desktop/3dModels/bear_trap.usdz",
+      } + object_position_fields("bear_trap_3", {
         lat: demo.lat + 0.000030,
         lon: demo.lon,
         alt: 0.0,
+      }) + {
         init_yaw: 0.35,
-        target_length_m: 0.80,
+        target_length_m: 0.45,
         scale: 0.90,
         source_up_axis: "Y",
         snap_to_terrain: true,

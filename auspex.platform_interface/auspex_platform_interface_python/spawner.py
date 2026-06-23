@@ -709,6 +709,16 @@ class NormalSpawner:
                 yaw_deg=float(tc.get("yaw_deg", 0.0)),
                 use_utm=bool(tc.get("use_utm", True)),
             )
+            origin_is_center = bool(tc.get("origin_is_center", False))
+            terrain_xy_offset_m = (
+                0.0,
+                0.0,
+                0.0,
+            ) if origin_is_center else (
+                float(tc["aoi_length_m"]) / 2.0,
+                float(tc["aoi_width_m"]) / 2.0,
+                0.0,
+            )
             geo_converter = TerrainGeoConverter(
                 stage=stage,
                 terrain_prim_path=terrain_path,
@@ -717,11 +727,9 @@ class NormalSpawner:
                 # - config lat/lon are the AOI centre
                 # - terrain-local (0,0) is the south-west corner of the mesh
                 # Therefore the AOI-centre GPS anchor sits at half-AOI in terrain-local meters.
-                terrain_xy_offset_m=(
-                    float(tc["aoi_length_m"]) / 2.0,
-                    float(tc["aoi_width_m"]) / 2.0,
-                    0.0,
-                ),
+                # When origin_is_center is enabled, the mesh itself is centred
+                # at the backend local origin and no half-AOI offset is needed.
+                terrain_xy_offset_m=terrain_xy_offset_m,
             )
             if geo_converter.utm_error:
                 warn(f"[Spawner] GeoRef UTM unavailable; falling back to spherical: {geo_converter.utm_error}")

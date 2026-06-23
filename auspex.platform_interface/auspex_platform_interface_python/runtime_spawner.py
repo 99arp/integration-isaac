@@ -672,6 +672,10 @@ class RuntimeSpawner:
                 "lidar_full_scan",
                 self._first_config_value("carters", "lidar_full_scan", True),
             )
+            cfg.setdefault(
+                "enable_cameras",
+                self._first_config_value("carters", "enable_cameras", True),
+            )
             cfg.setdefault("min_clearance_m", 1.0)
             cfg.setdefault("startup_settle_time_s", 1.0)
             cfg.setdefault("drive_backend", "cmd_vel")

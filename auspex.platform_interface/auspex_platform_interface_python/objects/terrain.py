@@ -807,6 +807,7 @@ class TerrainConfig:
     terrain_smooth_sigma_px: float = 1.6
     ground_uv_tile_size_m: float = 3.5
     ignore_heightmap: bool = False
+    origin_is_center: bool = False
 
 
 def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
@@ -845,6 +846,7 @@ def create_terrain_config_from_dict(d: dict) -> TerrainConfig:
         terrain_smooth_sigma_px=float(d.get("terrain_smooth_sigma_px", 1.6)),
         ground_uv_tile_size_m=float(d.get("ground_uv_tile_size_m", 3.5)),
         ignore_heightmap=bool(d.get("ignore_heightmap", False)),
+        origin_is_center=bool(d.get("origin_is_center", False)),
     )
 
 
@@ -979,6 +981,9 @@ def generate_terrain(config: dict) -> None:
             warn(f"[TerrainBlend] Terrain-driven masks saved: {len(mask_paths)} in {masks_dir}")
     
     pts_top_m, idx_top, fcnt_top = build_top_mesh_arrays(Z, cell_x, cell_y, image_top_at_positive_y=True)
+    if config.origin_is_center:
+        pts_top_m[:, 0] -= float(config.aoi_width_m) / 2.0
+        pts_top_m[:, 1] -= float(config.aoi_length_m) / 2.0
     stage = omni.usd.get_context().get_stage()
     meters_per_unit = UsdGeom.GetStageMetersPerUnit(stage) or 0.01
     units_per_meter = 1.0 / float(meters_per_unit)

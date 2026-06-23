@@ -40,6 +40,7 @@ function(settings, terrain)
       speed: 1.0,
       lidar_far_range_m: settings.carter_lidar_far_range_m,
       lidar_full_scan: settings.carter_lidar_full_scan,
+      enable_cameras: settings.carter_enable_cameras,
       min_clearance_m: 1.0,
       startup_settle_time_s: 1.0,
     };

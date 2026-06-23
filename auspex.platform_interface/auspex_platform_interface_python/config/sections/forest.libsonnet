@@ -1,5 +1,16 @@
 function(settings, terrain)
   local placement = terrain.placement;
+  local local_spawn_points =
+    (if settings.drone_positions == null then [] else settings.drone_positions) +
+    (if settings.carter_positions == null then [] else settings.carter_positions);
+  local spawn_clearings =
+    if settings.forest_spawn_clearings_enabled then [
+      {
+        center: [p[0], p[1]],
+        radius: settings.forest_spawn_clearance_radius_m,
+      }
+      for p in local_spawn_points
+    ] else [];
   {
     type: "forest",
     terrain_path: terrain.terrain_config.prim_path,
@@ -18,6 +29,7 @@ function(settings, terrain)
     river_exclusion_dist: 10.0,
     prototype_root: "Prototypes",
     instancer_path: "Instancer",
+    glades: spawn_clearings,
     glades_gps: placement.glades_gps,
     ponds_gps: placement.ponds_gps,
     glades_enabled: settings.forest_glades_enabled,
@@ -25,7 +37,7 @@ function(settings, terrain)
     search_areas_gps: placement.search_areas_gps,
     search_areas: placement.search_areas,
     search_area_z_offset_m: 0.5,
-    glade_grass_ring_width_m: 1.5,
+    glade_grass_ring_width_m: settings.forest_glade_grass_ring_width_m,
     glade_grass_density_per_m2: 0.4,
     glade_grass_min_spacing_m: 0.4,
     glade_grass_random_yaw: settings.forest_glade_grass_random_yaw,

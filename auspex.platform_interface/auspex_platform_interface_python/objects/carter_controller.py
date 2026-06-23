@@ -2,16 +2,34 @@
 
 from __future__ import annotations
 
+import math
 import re
+import threading
+import time
 from typing import Iterable, Optional, Sequence
 
 import numpy as np
 import rclpy 
 from geometry_msgs.msg import PoseStamped
+from nav_msgs.msg import Odometry
+from nav2_msgs.action import NavigateToPose
+from rclpy.action import ActionServer, CancelResponse, GoalResponse
 
 from std_msgs.msg import Float32MultiArray
 from ..core.agent_registry import route_avoiding, update_agent
 from ..utils.terminal_logger import warn
+
+
+def _stamp_seconds(stamp) -> float:
+	return float(stamp.sec) + (float(stamp.nanosec) * 1e-9)
+
+
+def _normalize_angle(angle: float) -> float:
+	while angle > math.pi:
+		angle -= 2 * math.pi
+	while angle < -math.pi:
+		angle += 2 * math.pi
+	return angle
 
 
 class SimpleCarterController:
@@ -23,6 +41,9 @@ class SimpleCarterController:
 	# Re-route the current leg this often so detours track agents that have moved.
 	_REROUTE_PERIOD_S: float = 0.5
 	_PROGRESS_LOG_PERIOD_S: float = 1.0
+	_NAV_FEEDBACK_PERIOD_S: float = 0.2
+	_NAV_RESULT_TIMEOUT_S: float = 180.0
+	_NAV_ARRIVAL_TOLERANCE_M: float = 1.0
 
 	def __init__(
 		self,
@@ -48,6 +69,13 @@ class SimpleCarterController:
 		self._loop_enabled: bool = False
 		self._speed: float = self._default_speed
 		self._queue: list[tuple[np.ndarray, float]] = []
+		self._nav_goal_lock = threading.Lock()
+		self._nav_goal_active = False
+		self._last_pose_msg: Optional[PoseStamped] = None
+		self._last_position: Optional[np.ndarray] = None
+		self._last_odom_sample: Optional[tuple[float, np.ndarray, float]] = None
+		self.odom_publishers = []
+		self.navigate_to_pose_server = None
 
 	def initialize(self, robot) -> None:
 		self._robot = robot
@@ -55,12 +83,93 @@ class SimpleCarterController:
 		node_suffix = re.sub(r"[^0-9A-Za-z_]", "_", self._robot.ros_topic_identifier)
 		self._node = rclpy.create_node(f"carter_controller_{node_suffix}")
 		self.pose_publisher = self._node.create_publisher(PoseStamped, f"/{self._robot.ros_topic_identifier}/pose", 10)
+		self.odom_publishers = [
+			self._node.create_publisher(Odometry, f"/{self._robot.ros_topic_identifier}/odom", 10),
+			self._node.create_publisher(Odometry, f"/{self._robot.ros_topic_identifier}/odometry", 10),
+			self._node.create_publisher(Odometry, f"/{self._robot.ros_topic_identifier}/odom_matcher", 10),
+		]
 		self.target_subscriber = self._node.create_subscription(Float32MultiArray, f"/{self._robot.ros_topic_identifier}/set_target", self.target_callback, 10)
+		self.navigate_to_pose_server = ActionServer(
+			self._node,
+			NavigateToPose,
+			f"/{self._robot.ros_topic_identifier}/navigate_to_pose",
+			execute_callback=self.navigate_to_pose_callback,
+			goal_callback=self.navigate_goal_callback,
+			cancel_callback=self.navigate_cancel_callback,
+			handle_accepted_callback=self.navigate_goal_accepted_callback,
+		)
 		warn(
 			f"[SimpleCarterController] {self._robot.ros_topic_identifier}: "
 			f"publishing /{self._robot.ros_topic_identifier}/pose, "
-			f"subscribing /{self._robot.ros_topic_identifier}/set_target"
+			f"/{self._robot.ros_topic_identifier}/odom, "
+			f"subscribing /{self._robot.ros_topic_identifier}/set_target, "
+			f"serving /{self._robot.ros_topic_identifier}/navigate_to_pose"
 		)
+
+	def navigate_goal_callback(self, goal_request: NavigateToPose.Goal) -> GoalResponse:
+		position = goal_request.pose.pose.position
+		if not all(math.isfinite(float(value)) for value in (position.x, position.y, position.z)):
+			warn(f"[SimpleCarterController] {self._agent_name}: rejecting non-finite NavigateToPose goal")
+			return GoalResponse.REJECT
+		with self._nav_goal_lock:
+			if self._nav_goal_active:
+				warn(f"[SimpleCarterController] {self._agent_name}: rejecting NavigateToPose goal while busy")
+				return GoalResponse.REJECT
+			self._nav_goal_active = True
+		return GoalResponse.ACCEPT
+
+	def navigate_cancel_callback(self, goal_handle) -> CancelResponse:
+		warn(f"[SimpleCarterController] {self._agent_name}: cancel requested for NavigateToPose")
+		return CancelResponse.ACCEPT
+
+	def navigate_goal_accepted_callback(self, goal_handle) -> None:
+		threading.Thread(target=goal_handle.execute, daemon=True).start()
+
+	def navigate_to_pose_callback(self, goal_handle) -> NavigateToPose.Result:
+		request: NavigateToPose.Goal = goal_handle.request
+		position = request.pose.pose.position
+		target = [float(position.x), float(position.y), float(position.z)]
+		warn(
+			f"[SimpleCarterController] {self._agent_name}: NavigateToPose target="
+			f"({target[0]:.2f}, {target[1]:.2f}, {target[2]:.2f})"
+		)
+		self.set_targets([target], loop=False)
+
+		start_time = time.monotonic()
+		last_feedback_time = 0.0
+		try:
+			while True:
+				if goal_handle.is_cancel_requested:
+					self.clear_targets()
+					goal_handle.canceled()
+					return NavigateToPose.Result()
+
+				current = self._last_position
+				if current is None and self._robot is not None:
+					current = self._robot.get_position()
+				if current is not None:
+					distance = float(np.linalg.norm((np.array(target, dtype=float) - current)[:2]))
+					now = time.monotonic()
+					if now - last_feedback_time >= self._NAV_FEEDBACK_PERIOD_S:
+						last_feedback_time = now
+						feedback = NavigateToPose.Feedback()
+						if self._last_pose_msg is not None:
+							feedback.current_pose = self._last_pose_msg
+						feedback.distance_remaining = distance
+						goal_handle.publish_feedback(feedback)
+					if distance <= self._NAV_ARRIVAL_TOLERANCE_M:
+						goal_handle.succeed()
+						return NavigateToPose.Result()
+
+				if time.monotonic() - start_time > self._NAV_RESULT_TIMEOUT_S:
+					warn(f"[SimpleCarterController] {self._agent_name}: NavigateToPose timed out")
+					goal_handle.abort()
+					return NavigateToPose.Result()
+
+				time.sleep(self._NAV_FEEDBACK_PERIOD_S)
+		finally:
+			with self._nav_goal_lock:
+				self._nav_goal_active = False
 
 	def set_target(self, position: Sequence[float], speed: Optional[float] = None) -> None:
 		"""Send the robot to a single goal (routed around trees)."""
@@ -197,8 +306,29 @@ class SimpleCarterController:
 			msg.pose.position.x = float(pos[0])
 			msg.pose.position.y = float(pos[1])
 			msg.pose.position.z = float(pos[2])
-			msg.pose.orientation.w = 1.0  # no yaw yet
+			msg.pose.orientation.z = math.sin(yaw * 0.5)
+			msg.pose.orientation.w = math.cos(yaw * 0.5)
+			self._last_position = pos
+			self._last_pose_msg = msg
 			self.pose_publisher.publish(msg)
+
+			odom = Odometry()
+			odom.header = msg.header
+			odom.child_frame_id = self._agent_name.strip("/").split("/")[-1] or "base_link"
+			odom.pose.pose = msg.pose
+			stamp_sec = _stamp_seconds(msg.header.stamp)
+			previous = self._last_odom_sample
+			if previous is not None:
+				previous_stamp, previous_position, previous_yaw = previous
+				odom_dt = stamp_sec - previous_stamp
+				if math.isfinite(odom_dt) and odom_dt > 1e-6:
+					odom.twist.twist.linear.x = float(pos[0] - previous_position[0]) / odom_dt
+					odom.twist.twist.linear.y = float(pos[1] - previous_position[1]) / odom_dt
+					odom.twist.twist.linear.z = float(pos[2] - previous_position[2]) / odom_dt
+					odom.twist.twist.angular.z = _normalize_angle(yaw - previous_yaw) / odom_dt
+			self._last_odom_sample = (stamp_sec, np.array(pos, dtype=float), float(yaw))
+			for publisher in self.odom_publishers:
+				publisher.publish(odom)
 
 		if not self._queue and not self._refill_queue():
 			self._robot.clear_target_position(stop=True)

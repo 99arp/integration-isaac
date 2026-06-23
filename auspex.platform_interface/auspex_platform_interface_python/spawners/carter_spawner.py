@@ -89,6 +89,7 @@ class CarterSpawner(BaseSpawner):
                     ),
                 ),
                 lidar_full_scan=carter_cfg.get('lidar_full_scan', True),
+                enable_cameras=bool(carter_cfg.get('enable_cameras', True)),
             )
             self.spawned.append(robot)
 

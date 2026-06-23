@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import os
+import signal
 import subprocess
 import tempfile
+import time
 from asyncio.subprocess import PIPE, STDOUT
 from typing import Optional
 
@@ -43,6 +45,9 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
         omni.kit.async_engine.run_coroutine(self._launch_and_stream())  # :contentReference[oaicite:4]{index=4}
 
     async def _launch_and_stream(self):
+        self._kill_existing_vehicle_processes()
+        self._remove_stale_runtime_files()
+
         self.px4_process = await asyncio.create_subprocess_exec(
             self.px4_dir + "/build/px4_sitl_default/bin/px4",
             self.px4_dir + "/ROMFS/px4fmu_common/",
@@ -54,6 +59,7 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
             env=self.environment,
             stdout=PIPE,
             stderr=STDOUT,
+            start_new_session=True,
         )
 
         if self._publisher is not None:
@@ -93,15 +99,85 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
             finally:
                 self.px4_process = None
 
-        # Fallback: use pkill to ensure any daemon with this vehicle_id is killed
+        self._kill_existing_vehicle_processes(sig=signal.SIGKILL)
+        self._remove_stale_runtime_files()
+
+    def _matching_px4_pids(self) -> list[int]:
+        try:
+            result = subprocess.run(
+                ["pgrep", "-x", "px4"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        except Exception:
+            return []
+
+        pids: list[int] = []
+        own_pid = os.getpid()
+        for line in result.stdout.splitlines():
+            try:
+                pid = int(line.strip())
+            except ValueError:
+                continue
+            if pid != own_pid:
+                pids.append(pid)
+        return pids
+
+    def _kill_existing_vehicle_processes(self, *, sig: signal.Signals = signal.SIGTERM) -> None:
+        pids = self._matching_px4_pids()
+        if not pids:
+            return
+
+        if self._publisher is not None:
+            self._publisher.write(
+                self._stream,
+                f"[px4] stopping PX4 process(es): {pids}",
+                level="WARN",
+                source="px4",
+                vehicle_id=self.vehicle_id,
+            )
+
         try:
             subprocess.run(
-                ["pkill", "-9", "-f", f"px4_sitl_default/bin/px4.*-i {self.vehicle_id}( |$)"],
+                ["pkill", f"-{sig.name}", "-x", "px4"],
                 check=False,
                 capture_output=True,
             )
         except Exception:
-            pass
+            for pid in pids:
+                try:
+                    os.kill(pid, sig)
+                except ProcessLookupError:
+                    pass
+                except Exception:
+                    pass
+
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            if not self._matching_px4_pids():
+                return
+            time.sleep(0.1)
+
+        for pid in self._matching_px4_pids():
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except Exception:
+                pass
+
+    def _remove_stale_runtime_files(self) -> None:
+        import glob
+
+        for pattern in ("/tmp/px4-sock-*", "/tmp/px4_lock-*"):
+            for path in glob.glob(pattern):
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    pass
+                except Exception:
+                    pass
 
     async def shutdown(self):
         """Best-effort async shutdown of PX4 and log streaming.
@@ -132,6 +208,9 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
                 pass
             finally:
                 self.px4_process = None
+
+        self._kill_existing_vehicle_processes()
+        self._remove_stale_runtime_files()
 
         try:
             self.root_fs.cleanup()
