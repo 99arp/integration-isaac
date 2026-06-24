@@ -665,12 +665,12 @@ class RuntimeSpawner:
                 self._first_config_value(
                     "carters",
                     "usd_path",
-                    "/Isaac/Robots/NVIDIA/NovaCarter/nova_carter.usd",
+                    None,
                 ),
             )
             cfg.setdefault(
                 "control_mode",
-                self._first_config_value("carters", "control_mode", "waypoint"),
+                self._first_config_value("carters", "control_mode", "ros"),
             )
             cfg.setdefault("loop", False)
             cfg.setdefault("speed", 1.0)
@@ -694,7 +694,7 @@ class RuntimeSpawner:
             cfg.setdefault("startup_settle_time_s", 1.0)
             cfg.setdefault(
                 "drive_backend",
-                self._first_config_value("carters", "drive_backend", "wheels"),
+                self._first_config_value("carters", "drive_backend", "cmd_vel"),
             )
             cfg.setdefault(
                 "cmd_vel_timeout_s",
@@ -702,7 +702,7 @@ class RuntimeSpawner:
             )
             cfg.setdefault(
                 "disable_native_cmd_vel",
-                self._first_config_value("carters", "disable_native_cmd_vel", True),
+                self._first_config_value("carters", "disable_native_cmd_vel", False),
             )
             if not cmd_vel_topic_explicit:
                 cfg["cmd_vel_topic"] = f"/{namespace}/cmd_vel" if ros_namespace_explicit else "/cmd_vel"

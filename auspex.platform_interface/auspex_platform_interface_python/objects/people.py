@@ -67,6 +67,8 @@ class Person:
         controller: PersonController=None,
         backend=None,
         ros_topic_identifier=None,
+        pose_topic=None,
+        set_target_topic=None,
     ):
         """Initializes the person object
 
@@ -120,6 +122,8 @@ class Person:
         # Identifier used for ROS topics
         identifier = ros_topic_identifier or self._stage_prefix.split("/")[-1]
         self.ros_topic_identifier = str(identifier).strip("/").lower()
+        self.pose_topic = str(pose_topic or f"/{self.ros_topic_identifier}/pose")
+        self.set_target_topic = str(set_target_topic or f"/{self.ros_topic_identifier}/set_target")
 
         # Set the controller for the person if any and initialize it
         self._controller = controller

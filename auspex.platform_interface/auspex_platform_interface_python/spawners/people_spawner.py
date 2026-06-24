@@ -48,6 +48,8 @@ class PeopleSpawner(BaseSpawner):
                 init_yaw=person_cfg.get("init_yaw", 0.0),
                 controller=controller,
                 ros_topic_identifier=person_cfg.get("ros_topic_identifier"),
+                pose_topic=person_cfg.get("pose_topic"),
+                set_target_topic=person_cfg.get("set_target_topic"),
             )
             self.spawned.append(person)
 

@@ -67,6 +67,7 @@ class AnimalSpawner(BaseSpawner):
                 source_up_axis=cfg.get("source_up_axis", "Y"),
                 publish_pose_ros=bool(cfg.get("publish_pose_ros", False)),
                 ros_topic_identifier=cfg.get("ros_topic_identifier"),
+                pose_topic=cfg.get("pose_topic"),
                 pose_frame_id=cfg.get("pose_frame_id", "world"),
                 pose_publish_hz=float(cfg.get("pose_publish_hz", 10.0)),
             )

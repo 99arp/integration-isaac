@@ -93,24 +93,24 @@ class SimpleCarterController:
         self._node = rclpy.create_node(f"carter_controller_{node_suffix}")
         self.pose_publisher = self._node.create_publisher(
             PoseStamped,
-            f"/{self._robot.ros_topic_identifier}/pose",
+            self._robot.pose_topic,
             10,
         )
         self.odom_publishers = [
-            self._node.create_publisher(Odometry, f"/{self._robot.ros_topic_identifier}/odom", 10),
-            self._node.create_publisher(Odometry, f"/{self._robot.ros_topic_identifier}/odometry", 10),
-            self._node.create_publisher(Odometry, f"/{self._robot.ros_topic_identifier}/odom_matcher", 10),
+            self._node.create_publisher(Odometry, self._robot.odom_topic, 10),
+            self._node.create_publisher(Odometry, self._robot.odometry_topic, 10),
+            self._node.create_publisher(Odometry, self._robot.odom_matcher_topic, 10),
         ]
         self.target_subscriber = self._node.create_subscription(
             Float32MultiArray,
-            f"/{self._robot.ros_topic_identifier}/set_target",
+            self._robot.set_target_topic,
             self.target_callback,
             10,
         )
         self.navigate_to_pose_server = ActionServer(
             self._node,
             NavigateToPose,
-            f"/{self._robot.ros_topic_identifier}/navigate_to_pose",
+            self._robot.navigate_to_pose_topic,
             execute_callback=self.navigate_to_pose_callback,
             goal_callback=self.navigate_goal_callback,
             cancel_callback=self.navigate_cancel_callback,
@@ -118,10 +118,10 @@ class SimpleCarterController:
         )
         warn(
             f"[SimpleCarterController] {self._robot.ros_topic_identifier}: "
-            f"publishing /{self._robot.ros_topic_identifier}/pose, "
-            f"/{self._robot.ros_topic_identifier}/odom, "
-            f"subscribing /{self._robot.ros_topic_identifier}/set_target, "
-            f"serving /{self._robot.ros_topic_identifier}/navigate_to_pose"
+            f"publishing {self._robot.pose_topic}, "
+            f"{self._robot.odom_topic}, "
+            f"subscribing {self._robot.set_target_topic}, "
+            f"serving {self._robot.navigate_to_pose_topic}"
         )
         self._start_ros_executor()
 

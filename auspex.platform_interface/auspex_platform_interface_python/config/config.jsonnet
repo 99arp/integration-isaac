@@ -33,7 +33,7 @@ local configs = {
     shrubs_max_instances: 50,
   },
 
-  // APE/Webots parity scene for WORLD=isaac:
+  // Webots Equivalent parity scene for WORLD=isaac:
   // one UAV ranger (mini1) and one UGV ranger (irobot2) in the backend local
   // frame. The Isaac extension owns the static spawn; ape_e2e starts ROS
   // managers after /world_manager/ready.
@@ -112,47 +112,6 @@ local configs = {
     demo_animals_enabled: false,
     demo_objects_enabled: true,
   },
-
-  config2: {
-    lat: 48.137154,
-    lon: 11.576124,
-    aoi_size_m: 250,
-    use_heightmap: true,
-    camera_fps: 10,
-    camera_width: 320,
-    camera_height: 240,
-    physics_hz: 100,
-    render_hz: 30,
-    render_quality: "medium",
-    num_drones: 2,
-    num_people: 4,
-    num_carters: 3,
-    canopy_density_per_m2: 0.08,
-    canopy_max_instances: 800,
-    grass_max_instances: 5000,
-    shrubs_max_instances: 800,
-  },
-
-  
-  config3: {
-    lat: 45.137090,
-    lon: 10.022370,
-    aoi_size_m: 250,
-    use_heightmap: true,
-    camera_fps: 15,
-    camera_width: 320,
-    camera_height: 240,
-    physics_hz: 60,
-    render_hz: 30,
-    render_quality: "high",
-    num_drones: 1,
-    num_people: 5,
-    num_carters: 4,
-    canopy_density_per_m2: 0.12,
-    canopy_max_instances: 1500,
-    grass_max_instances: 8000,
-    shrubs_max_instances: 1500,
-  },
 };
 
 local demo = configs[demo_config];
@@ -195,11 +154,11 @@ local settings = {
   carter_lidar_far_range_m: optional("carter_lidar_far_range_m", 2.5),
   carter_lidar_full_scan: optional("carter_lidar_full_scan", false),
   carter_usd_path: optional("carter_usd_path", null),
-  carter_use_ros_carter: optional("carter_use_ros_carter", false),
-  carter_control_mode: optional("carter_control_mode", "waypoint"),
-  carter_drive_backend: optional("carter_drive_backend", "wheels"),
+  carter_use_ros_carter: optional("carter_use_ros_carter", true),
+  carter_control_mode: optional("carter_control_mode", "ros"),
+  carter_drive_backend: optional("carter_drive_backend", "cmd_vel"),
   carter_cmd_vel_timeout_s: optional("carter_cmd_vel_timeout_s", 0.5),
-  carter_disable_native_cmd_vel: optional("carter_disable_native_cmd_vel", true),
+  carter_disable_native_cmd_vel: optional("carter_disable_native_cmd_vel", false),
   carter_remove_front_cameras: optional("carter_remove_front_cameras", false),
   carter_enable_lidars: optional("carter_enable_lidars", true),
   carter_publish_lidar_static_tf: optional("carter_publish_lidar_static_tf", true),
@@ -298,6 +257,20 @@ local indexed_or_null(values, i) =
 local field_if(name, value) =
   if value == null then {} else { [name]: value };
 
+local topic(ns, suffix) = "/" + ns + "/" + suffix;
+
+local entity_topics(ns) = {
+  pose: topic(ns, "pose"),
+  set_target: topic(ns, "set_target"),
+  odometry: topic(ns, "odometry"),
+  odom: topic(ns, "odom"),
+  is_flying: topic(ns, "is_flying"),
+  cmd_vel: topic(ns, "cmd_vel"),
+  front_camera_image_raw: topic(ns, "front_camera/image_raw"),
+};
+
+local object_pose_topic(identifier) = "/" + identifier + "/pose";
+
 local object_position_fields(name, fallback) =
   if std.objectHas(settings.object_positions, name) then
     { init_pos: settings.object_positions[name] }
@@ -311,6 +284,7 @@ local animal_position_fields(name, fallback) =
     fallback;
 
 local front_camera(agent, ns, i) = {
+  local topics = entity_topics(ns),
   [agent + "_frontCamera"]: {
     type: "camera",
     X: 0.15,
@@ -324,7 +298,7 @@ local front_camera(agent, ns, i) = {
     publish_rate: settings.drone_camera_fps,
     publisher: settings.default_publish_mode,
     zmq_port: settings.base_port + (i - 1) * 3 + 1,
-    ros2_topic: "/" + ns + "/front_camera/image_raw",
+    ros2_topic: topics.front_camera_image_raw,
     name: agent + "_frontCamera",
   },
 };
@@ -333,9 +307,14 @@ local droneConfig = droneConfigRaw {
   drones: [
     local agent = agent_name(settings.drone_agent_names, i, "drone_" + std.toString(i));
     local ns = agent_ns(agent);
+    local topics = entity_topics(ns);
     local spawn_position = indexed_or_null(settings.drone_positions, i);
     droneConfigRaw.drones[i - 1] + {
       ros_topic_identifier: ns,
+      pose_topic: topics.pose,
+      odometry_topic: topics.odometry,
+      odom_topic: topics.odom,
+      is_flying_topic: topics.is_flying,
       aero_platform_id: settings.team_namespace + "_" + agent,
       px4_mavlink_backend: droneConfigRaw.drones[i - 1].px4_mavlink_backend + {
         vehicle_id: settings.uav_vehicle_id_base + i - 1,
@@ -352,14 +331,32 @@ local droneConfig = droneConfigRaw {
 };
 
 local characterConfig = characterConfigRaw {
+  people: [
+    local base = characterConfigRaw.people[i - 1];
+    local ns = std.asciiLower(base.stage_prefix);
+    local topics = entity_topics(ns);
+    base + {
+      ros_topic_identifier: ns,
+      pose_topic: topics.pose,
+      set_target_topic: topics.set_target,
+    }
+    for i in std.range(1, std.length(characterConfigRaw.people))
+  ],
   carters: [
     local agent = agent_name(settings.carter_agent_names, i, "irobot" + std.toString(i));
     local ns = agent_ns(agent);
+    local topics = entity_topics(ns);
     local spawn_position = indexed_or_null(settings.carter_positions, i);
     characterConfigRaw.carters[i - 1] + {
       ros_namespace: ns,
       ros_topic_identifier: ns,
-      cmd_vel_topic: "/" + ns + "/cmd_vel",
+      cmd_vel_topic: topics.cmd_vel,
+      pose_topic: topics.pose,
+      odom_topic: topics.odom,
+      odometry_topic: topics.odometry,
+      odom_matcher_topic: topic(ns, "odom_matcher"),
+      set_target_topic: topics.set_target,
+      navigate_to_pose_topic: topic(ns, "navigate_to_pose"),
       use_ros_carter: settings.carter_use_ros_carter,
       control_mode: settings.carter_control_mode,
       usd_path: settings.carter_usd_path,
@@ -509,13 +506,15 @@ local characterConfig = characterConfigRaw {
         lon: demo.lon,
         alt: 0.0,
       }) + {
+        ros_topic_identifier: "elephant_1",
+        pose_topic: object_pose_topic("elephant_1"),
         init_yaw: 0.0,
-        target_height_m: 1.85,  // white rhino shoulder height
+        target_height_m: 1.85,
         source_up_axis: "Y",
         snap_to_terrain: true,
         z_offset_m: 0.0,
         spawn_in_glade: false,
-        publish_pose_ros: settings.animal_publish_pose_ros,  // -> /rhino_1/pose
+        publish_pose_ros: settings.animal_publish_pose_ros,
         pose_publish_hz: 10.0,
       },
       {
@@ -526,13 +525,15 @@ local characterConfig = characterConfigRaw {
         lon: demo.lon,
         alt: 0.0,
       }) + {
+        ros_topic_identifier: "zebra_1",
+        pose_topic: object_pose_topic("zebra_1"),
         init_yaw: 1.5708,
         target_height_m: 1.4,  // zebra shoulder height
         source_up_axis: "Y",
         snap_to_terrain: true,
         z_offset_m: 0.0,
         spawn_in_glade: false,
-        publish_pose_ros: settings.animal_publish_pose_ros,  // -> /zebra_1/pose
+        publish_pose_ros: settings.animal_publish_pose_ros,
         pose_publish_hz: 10.0,
       },
     ] else [],
@@ -556,6 +557,8 @@ local characterConfig = characterConfigRaw {
         lon: demo.lon + 0.000015,
         alt: 0.0,
       }) + {
+        ros_topic_identifier: "bear_trap_1",
+        pose_topic: object_pose_topic("bear_trap_1"),
         init_yaw: 0.0,
         target_length_m: 0.45,
         scale: 0.90,
@@ -574,6 +577,8 @@ local characterConfig = characterConfigRaw {
         lon: demo.lon + 0.000015,
         alt: 0.0,
       }) + {
+        ros_topic_identifier: "bear_trap_2",
+        pose_topic: object_pose_topic("bear_trap_2"),
         init_yaw: 0.8,
         target_length_m: 0.45,
         scale: 1.00,
@@ -593,6 +598,8 @@ local characterConfig = characterConfigRaw {
         lon: demo.lon,
         alt: 0.0,
       }) + {
+        ros_topic_identifier: "bear_trap_3",
+        pose_topic: object_pose_topic("bear_trap_3"),
         init_yaw: 0.35,
         target_length_m: 0.45,
         scale: 0.90,

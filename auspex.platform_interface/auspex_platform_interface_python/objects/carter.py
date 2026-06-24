@@ -111,6 +111,12 @@ class CarterRobot:
         enable_local_control: bool = True,
         drive_backend: str = DRIVE_BACKEND_WHEELS,
         cmd_vel_topic: str = "/cmd_vel",
+        pose_topic: Optional[str] = None,
+        odom_topic: Optional[str] = None,
+        odometry_topic: Optional[str] = None,
+        odom_matcher_topic: Optional[str] = None,
+        set_target_topic: Optional[str] = None,
+        navigate_to_pose_topic: Optional[str] = None,
         cmd_vel_direct_control: bool = False,
         cmd_vel_timeout_s: float = 0.5,
         disable_native_cmd_vel: bool = True,
@@ -138,6 +144,13 @@ class CarterRobot:
         )
         self._ros_namespace = self._normalize_ros_namespace(ros_namespace or self.ros_topic_identifier)
         self._cmd_vel_topic = str(cmd_vel_topic or "/cmd_vel")
+        topic_prefix = f"/{self.ros_topic_identifier}"
+        self.pose_topic = str(pose_topic or f"{topic_prefix}/pose")
+        self.odom_topic = str(odom_topic or f"{topic_prefix}/odom")
+        self.odometry_topic = str(odometry_topic or f"{topic_prefix}/odometry")
+        self.odom_matcher_topic = str(odom_matcher_topic or f"{topic_prefix}/odom_matcher")
+        self.set_target_topic = str(set_target_topic or f"{topic_prefix}/set_target")
+        self.navigate_to_pose_topic = str(navigate_to_pose_topic or f"{topic_prefix}/navigate_to_pose")
         self._cmd_vel_node = None
         self._cmd_vel_publisher = None
         self._cmd_vel_subscription = None

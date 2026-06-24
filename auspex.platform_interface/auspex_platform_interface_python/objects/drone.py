@@ -44,6 +44,11 @@ class Drone:
         self._drone_name = drone_config.get("name")
         self.ros_topic_identifier = drone_config.get("ros_topic_identifier") or self._drone_name
         self._publish_pose_ros = bool(drone_config.get("publish_pose_ros", False))
+        self._pose_topic = drone_config.get("pose_topic")
+        self._odometry_topic = drone_config.get("odometry_topic")
+        self._odom_topic = drone_config.get("odom_topic")
+        self._is_flying_topic = drone_config.get("is_flying_topic")
+        self._pose_frame_id = str(drone_config.get("pose_frame_id", "world"))
 
         # Resource tracking for cleanup()
         self._drone_prim = f"/World/Drones/{self._drone_name}"
@@ -77,9 +82,14 @@ class Drone:
             self._drone_prim = self._quad._stage_prefix
             if not self.ros_topic_identifier:
                 self.ros_topic_identifier = self._drone_prim.split("/")[-1]
+        topic_prefix = f"/{str(self.ros_topic_identifier).strip('/')}"
+        self._pose_topic = str(self._pose_topic or f"{topic_prefix}/pose")
+        self._odometry_topic = str(self._odometry_topic or f"{topic_prefix}/odometry")
+        self._odom_topic = str(self._odom_topic or f"{topic_prefix}/odom")
+        self._is_flying_topic = str(self._is_flying_topic or f"{topic_prefix}/is_flying")
         carb.log_warn(
             f"[Drone] {self._drone_name}: publish_pose_ros={self._publish_pose_ros} "
-            f"topic=/{self.ros_topic_identifier}/pose"
+            f"topic={self._pose_topic}"
         )
         if self._publish_pose_ros:
             self._initialize_pose_publisher()
@@ -398,19 +408,19 @@ class Drone:
             return
         node_name = re.sub(r"[^0-9A-Za-z_]", "_", f"drone_pose_publisher_{self.ros_topic_identifier}")
         self._node = rclpy.create_node(node_name)
-        carb.log_warn(f"[Drone] Creating ROS pose publisher: /{self.ros_topic_identifier}/pose")
+        carb.log_warn(f"[Drone] Creating ROS pose publisher: {self._pose_topic}")
         self.pose_publisher = self._node.create_publisher(
             PoseStamped,
-            f"/{self.ros_topic_identifier}/pose",
+            self._pose_topic,
             10,
         )
         self.odom_publishers = [
-            self._node.create_publisher(Odometry, f"/{self.ros_topic_identifier}/odometry", 10),
-            self._node.create_publisher(Odometry, f"/{self.ros_topic_identifier}/odom", 10),
+            self._node.create_publisher(Odometry, self._odometry_topic, 10),
+            self._node.create_publisher(Odometry, self._odom_topic, 10),
         ]
         self.is_flying_publisher = self._node.create_publisher(
             Bool,
-            f"/{self.ros_topic_identifier}/is_flying",
+            self._is_flying_topic,
             10,
         )
 
@@ -449,7 +459,7 @@ class Drone:
 
             msg = PoseStamped()
             msg.header.stamp = self._node.get_clock().now().to_msg()
-            msg.header.frame_id = "world"
+            msg.header.frame_id = self._pose_frame_id
             msg.pose.position.x = float(pos[0])
             msg.pose.position.y = float(pos[1])
             msg.pose.position.z = float(pos[2])

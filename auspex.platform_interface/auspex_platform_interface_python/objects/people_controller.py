@@ -57,12 +57,14 @@ class SimplePeopleController(PersonController):
 		self._agent_name = self._person.ros_topic_identifier
 		node_suffix = re.sub(r"[^0-9A-Za-z_]", "_", self._person.ros_topic_identifier)
 		self._node = rclpy.create_node(f"people_controller_{node_suffix}")
-		self.pose_publisher = self._node.create_publisher(PoseStamped, f"/{self._person.ros_topic_identifier}/pose", 10)
-		self.target_subscriber = self._node.create_subscription(Float32MultiArray, f"/{self._person.ros_topic_identifier}/set_target", self.target_callback, 10)
+		pose_topic = getattr(self._person, "pose_topic", f"/{self._person.ros_topic_identifier}/pose")
+		set_target_topic = getattr(self._person, "set_target_topic", f"/{self._person.ros_topic_identifier}/set_target")
+		self.pose_publisher = self._node.create_publisher(PoseStamped, pose_topic, 10)
+		self.target_subscriber = self._node.create_subscription(Float32MultiArray, set_target_topic, self.target_callback, 10)
 		warn(
 			f"[SimplePeopleController] {self._person.ros_topic_identifier}: "
-			f"publishing /{self._person.ros_topic_identifier}/pose, "
-			f"subscribing /{self._person.ros_topic_identifier}/set_target"
+			f"publishing {pose_topic}, "
+			f"subscribing {set_target_topic}"
 		)
 
 	def start(self) -> None:

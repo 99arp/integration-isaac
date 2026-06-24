@@ -49,6 +49,7 @@ class GenericObject:
         source_up_axis: str = "Y",
         publish_pose_ros: bool = False,
         ros_topic_identifier: Optional[str] = None,
+        pose_topic: Optional[str] = None,
         pose_frame_id: str = "world",
         pose_publish_hz: float = 10.0,
     ) -> None:
@@ -120,6 +121,7 @@ class GenericObject:
         # late-joining subscribers still receive the pose). Mirrors Animal.
         identifier = ros_topic_identifier or prefix
         self.ros_topic_identifier = str(identifier).strip("/").lower()
+        self._pose_topic = str(pose_topic or f"/{self.ros_topic_identifier}/pose")
         self._publish_pose_ros = bool(publish_pose_ros)
         self._pose_frame_id = pose_frame_id
         self._pose_publish_period = 1.0 / max(float(pose_publish_hz), 1e-3)
@@ -138,9 +140,9 @@ class GenericObject:
             return
         node_name = re.sub(r"[^0-9A-Za-z_]", "_", f"object_pose_publisher_{self.ros_topic_identifier}")
         self._node = rclpy.create_node(node_name)
-        info(f"[Object] Creating ROS pose publisher: /{self.ros_topic_identifier}/pose")
+        info(f"[Object] Creating ROS pose publisher: {self._pose_topic}")
         self.pose_publisher = self._node.create_publisher(
-            PoseStamped, f"/{self.ros_topic_identifier}/pose", 10
+            PoseStamped, self._pose_topic, 10
         )
 
     def _register_pose_callback(self) -> None:
