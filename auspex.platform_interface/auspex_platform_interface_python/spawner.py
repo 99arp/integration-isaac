@@ -34,6 +34,7 @@ from .world_manager import WorldManagerRosNode
 
 import rclpy
 import omni.kit.app
+import omni.timeline
 import omni.usd
 from pxr import Sdf, Usd, UsdGeom
 
@@ -228,11 +229,53 @@ class NormalSpawner:
             await self._wait_for_world_ready_barrier()
             self._scene_ready = True
             await self._spawn_startup_drones_after_ready()
+            await self._ensure_timeline_playing()
             if self._world_manager is not None:
                 self._world_manager.advertise_ready()
 
         except Exception as e:
             warn(f"Spawner PLAY failed: {e}")
+
+    async def _ensure_timeline_playing(self) -> None:
+        """World resets during scene build stop physics; resume before ready."""
+        world = getattr(self.pegasus_interface, "world", None)
+        if world is not None:
+            try:
+                if not world.is_playing():
+                    warn("[Spawner] World stopped after scene build; resuming before world-ready")
+                    await world.play_async()
+                    await omni.kit.app.get_app().next_update_async()
+                    if world.is_playing():
+                        info("[Spawner] World playback resumed before world-ready")
+                        return
+                    warn("[Spawner] World still not playing after play_async request")
+            except Exception as exc:
+                warn(f"[Spawner] Failed to resume world playback before ready: {exc}")
+
+        try:
+            timeline = omni.timeline.get_timeline_interface()
+        except Exception as exc:
+            warn(f"[Spawner] Failed to acquire timeline before ready: {exc}")
+            return
+
+        if timeline.is_playing():
+            return
+
+        warn("[Spawner] Timeline stopped after scene build; resuming before world-ready")
+        try:
+            timeline.play()
+        except Exception as exc:
+            warn(f"[Spawner] Failed to resume timeline before ready: {exc}")
+            return
+
+        app = omni.kit.app.get_app()
+        for _ in range(5):
+            await app.next_update_async()
+            if timeline.is_playing():
+                info("[Spawner] Timeline playback resumed before world-ready")
+                return
+
+        warn("[Spawner] Timeline still not playing after resume request")
 
     async def _ensure_pegasus_ready(self) -> None:
         if self._pegasus_ready:

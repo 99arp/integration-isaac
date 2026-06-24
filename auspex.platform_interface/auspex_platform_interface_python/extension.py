@@ -22,6 +22,8 @@ from omni.physx import acquire_physx_interface
 from .config import ConfigLoader
 from .spawner import Spawner
 from .ui import UIBuilder
+from .utils.fps_monitor import HeadlessFpsMonitor
+from .utils.ros_clock_publisher import IsaacRosClockPublisher
 
 """
 This file serves as a basic template for the standard boilerplate operations
@@ -51,6 +53,10 @@ class Extension(omni.ext.IExt):
         self._config_loader = ConfigLoader()
         self._apply_render_quality()
         self._apply_sensor_motion_bvh()
+        self._fps_monitor = HeadlessFpsMonitor(self._config_loader)
+        self._fps_monitor.start()
+        self._clock_publisher = IsaacRosClockPublisher(self._config_loader)
+        self._clock_publisher.start()
         self._spawner = Spawner(config=self._config_loader)
         self._ui_builder = UIBuilder(
             self._config_loader,
@@ -216,6 +222,12 @@ class Extension(omni.ext.IExt):
                     self._ui_builder.on_timeline_event(event)
             except Exception as ui_error:
                 carb.log_error(f"UI timeline handler failed: {ui_error}")
+
+            try:
+                if self._clock_publisher:
+                    self._clock_publisher.on_timeline_event(event)
+            except Exception as clock_error:
+                carb.log_error(f"ROS clock timeline handler failed: {clock_error}")
             
             # Handle platform spawning logic
             if event_type == int(omni.timeline.TimelineEventType.PLAY):
@@ -256,6 +268,10 @@ class Extension(omni.ext.IExt):
     def _on_physics_step(self, step: float):
         """Handle physics steps and forward to UI builder."""
         try:
+            if self._fps_monitor:
+                self._fps_monitor.on_physics_step(step)
+            if self._clock_publisher:
+                self._clock_publisher.on_physics_step(step)
             if self._ui_builder:
                 self._ui_builder.on_physics_step(step)
         except Exception as e:
@@ -295,6 +311,16 @@ class Extension(omni.ext.IExt):
             
             # Cleanup physics subscription
             self._cleanup_physics_subscription()
+
+            # Cleanup FPS monitor
+            if self._fps_monitor:
+                self._fps_monitor.stop()
+                self._fps_monitor = None
+
+            # Cleanup ROS clock publisher
+            if self._clock_publisher:
+                self._clock_publisher.stop()
+                self._clock_publisher = None
             
             # Cleanup timeline subscription
             if self._timeline_event_sub:

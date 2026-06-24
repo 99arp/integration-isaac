@@ -48,16 +48,27 @@ local configs = {
     forest_glades_enabled: true,
     forest_ponds_enabled: false,
     use_heightmap: false,
-    camera_fps: 5,
+    camera_fps: 1,
     camera_width: 640, // 640x480
     camera_height: 480,
-    carter_usd_path: "/Isaac/Robots/NVIDIA/NovaCarter/nova_carter.usd",
-    carter_control_mode: "cmd_vel",
-    carter_drive_backend: "wheels",
+    carter_usd_path: null,
+    carter_use_ros_carter: true,
+    // Use "ros" for external ROS/Nav2 control. "waypoint" enables the
+    // extension's SimpleCarterController and it will publish cmd_vel itself.
+    carter_control_mode: "ros",
+    carter_drive_backend: "cmd_vel",
     carter_cmd_vel_timeout_s: 0.5,
-    carter_disable_native_cmd_vel: true,
+    carter_disable_native_cmd_vel: false,
+    carter_remove_front_cameras: true,
     carter_enable_cameras: false,
-    carter_enable_lidars: false,
+    carter_enable_lidars: true,
+    carter_lidar_far_range_m: 12.5,
+    carter_lidar_full_scan: true,
+    carter_publish_lidar_static_tf: true,
+    carter_lidar_frame_id: "front_3d_lidar",
+    carter_lidar_parent_frame_id: "base_link",
+    carter_lidar_translation: [0.43, 0.0, 0.10],
+    carter_lidar_rotation_rpy: [0.0, 0.0, 0.0],
     physics_hz: 90,
     render_hz: 30,
     render_quality: "low",
@@ -77,15 +88,15 @@ local configs = {
     team_namespace: "chipgt",
     drone_agent_names: ["mini1"],
     carter_agent_names: ["irobot2"],
-    // The backend gives both agents the same logical init waypoint at the local
-    // origin. Keep that Webots/AUSPEX KNOW frame, but physically deconflict the
-    // spawned vehicles. Leave enough clearance for the Iris body and landing
+
+    
+    // Leave enough clearance for the Iris body and landing
     // gear; too-low spawn clearance can let physics settle the vehicle upside
     // down before takeoff.
     drone_positions: [[0.0, 1.0, 0.0]],
     drone_min_clearance_m: 0.1,
     carter_positions: [[0.0, 0.0, 0.0]],
-    // Match chipgt_bringup/scripts/tree_poses.json, which the Webots-style
+
     // IRL environment manager writes into AUSPEX KNOW as fixed objectives.
     object_positions: {
       bear_trap_1: [-20.5, -7.5, 0.0],
@@ -181,14 +192,21 @@ local settings = {
   drone_camera_width: demo.camera_width,
   drone_camera_height: demo.camera_height,
   drone_depth_layers: 1,
-  carter_lidar_far_range_m: 25.0,
-  carter_lidar_full_scan: true,
-  carter_usd_path: optional("carter_usd_path", "/Isaac/Robots/NVIDIA/NovaCarter/nova_carter.usd"),
+  carter_lidar_far_range_m: optional("carter_lidar_far_range_m", 2.5),
+  carter_lidar_full_scan: optional("carter_lidar_full_scan", false),
+  carter_usd_path: optional("carter_usd_path", null),
+  carter_use_ros_carter: optional("carter_use_ros_carter", false),
   carter_control_mode: optional("carter_control_mode", "waypoint"),
   carter_drive_backend: optional("carter_drive_backend", "wheels"),
   carter_cmd_vel_timeout_s: optional("carter_cmd_vel_timeout_s", 0.5),
   carter_disable_native_cmd_vel: optional("carter_disable_native_cmd_vel", true),
+  carter_remove_front_cameras: optional("carter_remove_front_cameras", false),
   carter_enable_lidars: optional("carter_enable_lidars", true),
+  carter_publish_lidar_static_tf: optional("carter_publish_lidar_static_tf", true),
+  carter_lidar_frame_id: optional("carter_lidar_frame_id", "front_3d_lidar"),
+  carter_lidar_parent_frame_id: optional("carter_lidar_parent_frame_id", "base_link"),
+  carter_lidar_translation: optional("carter_lidar_translation", [0.43, 0.0, 0.10]),
+  carter_lidar_rotation_rpy: optional("carter_lidar_rotation_rpy", [0.0, 0.0, 0.0]),
   carter_enable_cameras: optional("carter_enable_cameras", true),
   enable_motion_bvh: true,
 
@@ -196,6 +214,9 @@ local settings = {
   // Runtime-spawn mode: build the world shell on play, but do not spawn any
   // configured agents/props until the world-manager ROS service receives a
   // request.
+  performance_monitor_enabled: optional("performance_monitor_enabled", true),
+  performance_monitor_log_period_s: optional("performance_monitor_log_period_s", 5.0),
+  ros_clock_publisher_enabled: optional("ros_clock_publisher_enabled", true),
   spawn_on_play: optional("spawn_on_play", false),
   team_namespace: optional("team_namespace", "chipgt"),
   drone_agent_names: optional("drone_agent_names", []),
@@ -339,12 +360,19 @@ local characterConfig = characterConfigRaw {
       ros_namespace: ns,
       ros_topic_identifier: ns,
       cmd_vel_topic: "/" + ns + "/cmd_vel",
+      use_ros_carter: settings.carter_use_ros_carter,
       control_mode: settings.carter_control_mode,
       usd_path: settings.carter_usd_path,
       drive_backend: settings.carter_drive_backend,
       cmd_vel_timeout_s: settings.carter_cmd_vel_timeout_s,
       disable_native_cmd_vel: settings.carter_disable_native_cmd_vel,
+      remove_front_cameras: settings.carter_remove_front_cameras,
       enable_lidars: settings.carter_enable_lidars,
+      publish_lidar_static_tf: settings.carter_publish_lidar_static_tf,
+      lidar_frame_id: settings.carter_lidar_frame_id,
+      lidar_parent_frame_id: settings.carter_lidar_parent_frame_id,
+      lidar_translation: settings.carter_lidar_translation,
+      lidar_rotation_rpy: settings.carter_lidar_rotation_rpy,
       enable_cameras: settings.carter_enable_cameras,
       targets: null,
       targets_gps: null,
@@ -393,6 +421,17 @@ local characterConfig = characterConfigRaw {
   // settings at extension startup (see extension.py _apply_render_quality).
   render_quality: settings.render_quality,
   enable_motion_bvh: settings.enable_motion_bvh,
+  performance_monitor: {
+    enabled: settings.performance_monitor_enabled,
+    log_period_s: settings.performance_monitor_log_period_s,
+    log_when_paused: true,
+  },
+  ros_clock_publisher: {
+    enabled: settings.ros_clock_publisher_enabled,
+    topic: "/clock",
+    node_name: "auspex_isaac_clock",
+    log_time_resets: true,
+  },
 
   camera_defaults: droneConfig.camera_defaults,
 

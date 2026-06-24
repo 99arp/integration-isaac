@@ -11,35 +11,35 @@ from .drone_aero_manager import DroneAeroManager
 
 try:
     import rclpy
-except Exception:  # pragma: no cover - depends on Isaac/ROS runtime
+except Exception: 
     rclpy = None
 
 try:
     from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
-except Exception:  # pragma: no cover - depends on ROS runtime
+except Exception: 
     QoSDurabilityPolicy = None
     QoSProfile = None
     QoSReliabilityPolicy = None
 
 try:
     from simulation_interfaces.msg import Result as SimulationResult
-except Exception:  # pragma: no cover - optional Isaac ROS interface package
+except Exception:  
     SimulationResult = None
 
 try:
     from simulation_interfaces.srv import SpawnEntity
-except Exception:  # pragma: no cover - optional Isaac ROS interface package
+except Exception:  
     SpawnEntity = None
 
 try:
     from simulation_interfaces.srv import DeleteEntity
-except Exception:  # pragma: no cover - optional Isaac ROS interface package
+except Exception: 
     DeleteEntity = None
 
 try:
     from std_msgs.msg import Bool as RosBool
     from std_msgs.msg import String as RosString
-except Exception:  # pragma: no cover - optional ROS interface package
+except Exception:  
     RosBool = None
     RosString = None
 
