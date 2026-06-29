@@ -83,12 +83,12 @@ class Extension(omni.ext.IExt):
         carb.log_info("Auspex Platform Interface extension initialized")
 
     def _apply_render_quality(self):
-        """Apply RTX render-quality settings from the active demo preset.
+        """Apply RTX render-quality settings from the active integration config.
 
         "low"/"medium" disable expensive eye-candy (global illumination,
         reflections, ambient occlusion, fancy AA) and force fast real-time
         lighting — much cheaper on the GPU. "high" leaves engine defaults
-        untouched. Driven by demo.render_quality in config.jsonnet.
+        untouched. Driven by render_quality in config.jsonnet.
         """
         try:
             quality = str(self._config_loader.get("render_quality", "high")).lower()

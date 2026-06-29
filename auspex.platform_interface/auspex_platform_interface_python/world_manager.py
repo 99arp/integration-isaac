@@ -223,6 +223,11 @@ class WorldManagerRosNode:
         return qos
 
     def _on_update(self, _event) -> None:
+        try:
+            self._drone_aero_manager.tick()
+        except Exception as exc:
+            self._warn(f"[WorldManager] AERO retry tick failed: {exc}")
+
         if self._node is None or rclpy is None or self._spin_failed:
             return
         try:

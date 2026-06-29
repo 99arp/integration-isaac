@@ -1,5 +1,4 @@
-function(settings, terrain)
-  local placement = terrain.placement;
+function(settings, terrain, placement)
   local local_spawn_points =
     (if settings.drone_positions == null then [] else settings.drone_positions) +
     (if settings.carter_positions == null then [] else settings.carter_positions);

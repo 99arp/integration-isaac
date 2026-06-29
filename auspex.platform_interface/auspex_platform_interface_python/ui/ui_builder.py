@@ -205,7 +205,7 @@ class UIBuilder:
             # Create a new World instance
             physics_hz = float(self._config_loader.get('physics_hz', 60))
             physics_dt = 1.0 / physics_hz
-            # Render rate decoupled from physics (demo.render_hz). Lower = less
+            # Render rate decoupled from physics (render_hz). Lower = less
             # GPU work/sec. Falls back to the legacy ui_settings.rendering_dt.
             render_hz = self._config_loader.get('render_hz', None)
             rendering_dt = (1.0 / float(render_hz)) if render_hz else \

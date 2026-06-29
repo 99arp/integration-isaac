@@ -291,7 +291,7 @@ class NormalSpawner:
         physics_hz = float(self.config.get("physics_hz", 60))
         physics_dt = 1.0 / physics_hz
         # Render rate is decoupled from physics. Lowering it (e.g. 30 Hz) roughly
-        # halves GPU work without affecting flight dynamics. See demo.render_hz.
+        # halves GPU work without affecting flight dynamics. See render_hz.
         render_hz = float(self.config.get("render_hz", 60))
         rendering_dt = 1.0 / render_hz
         self.pegasus_interface.set_world_settings(
