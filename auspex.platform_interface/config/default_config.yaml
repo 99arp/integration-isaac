@@ -4,7 +4,7 @@
 
 # AirSim and PX4 Configuration
 airsim_settings: "~/Documents/AirSim/settings.json"
-px4_dir: "/home/qnc/Desktop/PX4-Autopilot"
+px4_dir: "/home/qnc/PX4-Autopilot"
 enable_ros2: false
 publish_graphical_sensors: true
 auto_spawn_on_play: false

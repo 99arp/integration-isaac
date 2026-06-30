@@ -13,7 +13,7 @@ function(integration_config)
     render_hz: integration_config.render_hz,
     render_quality: integration_config.render_quality,
     cache_root: "cache",
-    px4_dir: "/home/qnc/Desktop/PX4-Autopilot",
+    px4_dir: optional("px4_dir", "/home/qnc/PX4-Autopilot"),
     default_publish_mode: "ros",
 
     // Area of interest location + size - drives terrain.libsonnet mesh + placement.

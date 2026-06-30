@@ -26,6 +26,32 @@ from ..utils.px4_launcher_tool_mux import PX4LaunchToolMuxed
 from ..utils.log_publisher import LogPublisher
 
 
+def _resolve_px4_dir(raw_px4_dir: Any) -> str:
+    px4_dir = Path(str(raw_px4_dir or "")).expanduser()
+    candidates = [px4_dir]
+    fallback = Path("/home/qnc/PX4-Autopilot")
+    if fallback not in candidates:
+        candidates.append(fallback)
+
+    for candidate in candidates:
+        binary = candidate / "build" / "px4_sitl_default" / "bin" / "px4"
+        rc_script = candidate / "ROMFS" / "px4fmu_common" / "init.d-posix" / "rcS"
+        if binary.is_file() and rc_script.is_file():
+            if candidate != px4_dir:
+                carb.log_warn(
+                    f"[Drone] configured PX4 dir {px4_dir} is invalid; "
+                    f"using detected PX4 checkout {candidate}"
+                )
+            return str(candidate)
+
+    attempted = ", ".join(str(path) for path in candidates)
+    raise FileNotFoundError(
+        "PX4 SITL checkout not found. Expected "
+        "build/px4_sitl_default/bin/px4 and ROMFS/px4fmu_common/init.d-posix/rcS under: "
+        f"{attempted}"
+    )
+
+
 def _stamp_seconds(stamp) -> float:
     return float(stamp.sec) + (float(stamp.nanosec) * 1e-9)
 
@@ -326,8 +352,8 @@ class Drone:
         if self._log_publisher is None and log_port is not None:
             self._log_publisher = LogPublisher(port=log_port)
 
-        # Use configured PX4 dir; fall back to the instance-level px4_dir
-        launch_px4_dir = px4_config_def.get("px4_dir") or str(self._px4_dir)
+        # Use configured PX4 dir; fall back to the instance-level px4_dir.
+        launch_px4_dir = _resolve_px4_dir(px4_config_def.get("px4_dir") or self._px4_dir)
 
         backend_px4_autolaunch = px4_autolaunch
         if px4_autolaunch:

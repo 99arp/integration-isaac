@@ -134,6 +134,10 @@
   // from this base.
   uav_vehicle_id_base: 4,
 
+  // PX4 checkout used by the Isaac/Pegasus backend. Keep this aligned with the
+  // real local SITL build; the old Desktop path is not the active checkout here.
+  px4_dir: "/home/qnc/PX4-Autopilot",
+
   // Static prop toggles.
   static_animals_enabled: false,
   static_objects_enabled: true,
