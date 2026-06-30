@@ -22,7 +22,6 @@ from .sensors.stereo_depth_camera import StereoDepthCameraSensor
 from .sensors.sensor import Sensor 
 from .drone_light import DroneLight
 from .drone_controller import DroneController
-from ..utils.px4_launcher_tool_mux import PX4LaunchToolMuxed
 from ..utils.log_publisher import LogPublisher
 
 
@@ -356,25 +355,15 @@ class Drone:
         launch_px4_dir = _resolve_px4_dir(px4_config_def.get("px4_dir") or self._px4_dir)
 
         backend_px4_autolaunch = px4_autolaunch
+        self._px4_launch_pending = False
         if px4_autolaunch:
             carb.log_warn(
-                f"[Drone] {self._drone_name}: preparing PX4 launch after Pegasus reset "
+                f"[Drone] {self._drone_name}: PX4 autolaunch owned by Pegasus backend "
                 f"(vehicle_id={vehicle_id}, px4_dir={launch_px4_dir})"
             )
-            self.px4_launch_tool = PX4LaunchToolMuxed(
-                px4_dir=launch_px4_dir,
-                vehicle_id=vehicle_id,
-                px4_model=self._pegasus.px4_default_airframe,
-                log_publisher=self._log_publisher,
-                stream=self._drone_name,
-            )
-            self._px4_launch_pending = True
-            # PX4 is already owned by PX4LaunchToolMuxed; keep Pegasus from
-            # spawning a duplicate when the backend starts.
-            backend_px4_autolaunch = False
+            self.px4_launch_tool = None
         else:
             self.px4_launch_tool = None
-            self._px4_launch_pending = False
 
         px4_config = PX4MavlinkBackendConfig({
             "vehicle_id": vehicle_id,
@@ -599,11 +588,8 @@ class Drone:
             except Exception:
                 pass
         finally:
-            # Always try to terminate the PX4 process even if the backend/world
-            # shutdown above failed, since lingering PX4 instances block restart.
             if self.px4_launch_tool is not None:
                 try:
-                    # PX4LaunchToolMuxed exposes an explicit async shutdown.
                     await self.px4_launch_tool.shutdown()
                 except Exception as e:
                     carb.log_warn(f"Failed to shutdown PX4LaunchTool for {self._drone_name}: {e}")

@@ -19,6 +19,7 @@ function(settings, terrain, placement)
     oversample_factor: 1.6,
     canopy_density_per_m2: settings.forest_canopy_density_per_m2,
     canopy_max_instances: settings.forest_canopy_max_instances,
+    canopy_collision_enabled: settings.forest_canopy_collision_enabled,
     canopy_min_spacing_m: 3.0,
     canopy_random_yaw: settings.forest_canopy_random_yaw,
     canopy_jitter_range_m: [0.3, 1.15],

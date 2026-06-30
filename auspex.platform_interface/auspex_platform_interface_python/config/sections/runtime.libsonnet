@@ -2,14 +2,14 @@ function(settings)
   {
     spawn_objects: { on_play: settings.spawn_on_play },
     world_manager: {
-      enabled: true,
+      enabled: settings.world_manager_enabled,
       node_name: "world_manager",
       add_service: "/world_manager/add",
       remove_service: "/world_manager/remove",
       spawn_service: "/world_manager/spawn",
       spawn_topic: "/world_manager/spawn_string",
       aero: {
-        enabled: true,
+        enabled: settings.world_manager_aero_enabled,
         launch_mode: settings.aero_launch_mode,
         require_container: settings.aero_require_container,
         retry_interval_s: settings.aero_retry_interval_s,

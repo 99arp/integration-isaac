@@ -76,6 +76,7 @@
   // grass/shrubs, keeping the UAV/Carter launch and navigation area clear.
   canopy_density_per_m2: 0.001,
   canopy_max_instances: 60,
+  forest_canopy_collision_enabled: false,
   grass_max_instances: 0,
   shrubs_max_instances: 0,
   forest_spawn_clearings_enabled: true,
@@ -89,7 +90,9 @@
   // "disabled" never launches AERO. "manual" leaves launch to an external
   // operator/script. "auto_spawn" tries once when a drone spawns. "auto_retry"
   // keeps retrying if the Docker container is not ready at spawn time.
-  aero_launch_mode: "auto_retry",
+  aero_launch_mode: "disabled",
+  world_manager_aero_enabled: false,
+  scene_cache_enabled: false,
 
   // true checks that the VASA/AERO Docker container is running before launch.
   // Keep this true for auto_retry so the manager can wait cleanly for VASA.
@@ -108,9 +111,10 @@
 
   // Explicit local spawn positions in metres. Drone clearance is intentionally
   // small but nonzero to avoid initial physics contact with the terrain.
-  drone_positions: [[0.0, 1.0, 0.0]],
-  drone_min_clearance_m: 0.1,
-  carter_positions: [[0.0, 0.0, 0.0]],
+  drone_positions: [[0.0, 0.0, 0.0]],
+  drone_min_clearance_m: 0.5,
+  drone_publish_pose_ros: false,
+  carter_positions: [[20.0, 0.0, 0.0]],
 
   // Static trap/objective prop positions. The ROS objective manager mirrors
   // these into AUSPEX-KNOW as fixed area_objectives.
@@ -132,7 +136,7 @@
 
   // PX4 MAVLink vehicle ID assigned to the first UAV. Additional UAVs increment
   // from this base.
-  uav_vehicle_id_base: 4,
+  uav_vehicle_id_base: 1,
 
   // PX4 checkout used by the Isaac/Pegasus backend. Keep this aligned with the
   // real local SITL build; the old Desktop path is not the active checkout here.
@@ -140,5 +144,5 @@
 
   // Static prop toggles.
   static_animals_enabled: false,
-  static_objects_enabled: true,
+  static_objects_enabled: false,
 }

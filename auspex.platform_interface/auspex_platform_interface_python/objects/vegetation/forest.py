@@ -371,6 +371,7 @@ class Forest:
                     positions=P,
                     jitter_range=cfg.canopy_jitter_range,
                     random_yaw=cfg.canopy_random_yaw,
+                    collision_enabled=cfg.canopy_collision_enabled,
                 )
                 warn(f"[Forest] spawned {len(P)}/{target} instances at {inst_path}")
 

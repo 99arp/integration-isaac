@@ -65,10 +65,9 @@ class DroneSpawner(BaseSpawner):
             self.spawned.append(drone)
             new_drones.append(drone)
         self._save_spawned_paths([d._drone_prim for d in self.spawned])
-        # Keep static startup on the same path as /world_manager spawn:
-        # the scene was already reset before agent spawning, and resetting
-        # again after adding the vehicle can break the Pegasus/PX4 handshake.
-        await omni.kit.app.get_app().next_update_async()
+        # Let Pegasus/PhysX initialize the authored vehicle before PX4 and
+        # render sensors start interacting with it.
+        await ctx.world.reset_async()
 
         px4_started = False
         for drone in new_drones:
