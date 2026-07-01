@@ -12,10 +12,7 @@ function(settings, droneConfigRaw, peopleRaw, cartersRaw)
     odometry: topic(ns, "odometry"),
     odom: topic(ns, "odom"),
     is_flying: topic(ns, "is_flying"),
-    cmd_vel: topic(ns, "cmd_vel"),
     front_camera_image_raw: topic(ns, "front_camera/image_raw"),
-    lidar_points: topic(ns, "scan/point_cloud"),
-    imu: topic(ns, "imu"),
   };
 
   local front_camera(agent, ns, i) = {
@@ -69,19 +66,8 @@ function(settings, droneConfigRaw, peopleRaw, cartersRaw)
     carters: [
       local agent = agent_name(settings.carter_agent_names, i, "irobot" + std.toString(i));
       local ns = agent_ns(agent);
-      local topics = entity_topics(ns);
       cartersRaw.carters[i - 1] + {
-        ros_namespace: ns,
         ros_topic_identifier: ns,
-        cmd_vel_topic: topics.cmd_vel,
-        lidar_points_topic: topics.lidar_points,
-        imu_topic: topics.imu,
-        pose_topic: topics.pose,
-        odom_topic: topics.odom,
-        odometry_topic: topics.odometry,
-        odom_matcher_topic: topic(ns, "odom_matcher"),
-        set_target_topic: topics.set_target,
-        navigate_to_pose_topic: topic(ns, "navigate_to_pose"),
       }
       for i in std.range(1, std.length(cartersRaw.carters))
     ],

@@ -67,8 +67,6 @@ function(integration_config)
     use_gps_positions: optional("use_gps_positions", true),
     gps_clamp_to_aoi: optional("gps_clamp_to_aoi", true),
     terrain_origin_is_center: optional("terrain_origin_is_center", false),
-    searchlight_enable_color_temperature: true,
-    searchlight_beam_enabled: false,
     terrain_use_utm: true,
     terrain_ignore_heightmap: !integration_config.use_heightmap,
     terrain_use_masks: true,

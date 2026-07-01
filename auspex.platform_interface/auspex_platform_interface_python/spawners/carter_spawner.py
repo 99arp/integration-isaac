@@ -50,14 +50,6 @@ class CarterSpawner(BaseSpawner):
                 init_pos=position,
                 init_yaw=yaw,
                 usd_path=usd_path,
-                cmd_vel_topic=carter_cfg.get('cmd_vel_topic', '/cmd_vel'),
-                pose_topic=carter_cfg.get('pose_topic'),
-                odom_topic=carter_cfg.get('odom_topic'),
-                odometry_topic=carter_cfg.get('odometry_topic'),
-                odom_matcher_topic=carter_cfg.get('odom_matcher_topic'),
-                set_target_topic=carter_cfg.get('set_target_topic'),
-                navigate_to_pose_topic=carter_cfg.get('navigate_to_pose_topic'),
-                ros_namespace=carter_cfg.get('ros_namespace'),
                 ros_topic_identifier=carter_cfg.get('ros_topic_identifier'),
                 lidar_far_range_m=carter_cfg.get(
                     'lidar_far_range_m',
@@ -78,8 +70,6 @@ class CarterSpawner(BaseSpawner):
                 lidar_parent_frame_id=carter_cfg.get('lidar_parent_frame_id', 'base_link'),
                 lidar_translation=carter_cfg.get('lidar_translation', [0.43, 0.0, 0.10]),
                 lidar_rotation_rpy=carter_cfg.get('lidar_rotation_rpy', [0.0, 0.0, 0.0]),
-                lidar_points_topic=carter_cfg.get('lidar_points_topic'),
-                imu_topic=carter_cfg.get('imu_topic'),
                 enable_cameras=bool(carter_cfg.get('enable_cameras', True)),
                 remove_front_cameras=bool(carter_cfg.get('remove_front_cameras', False)),
             )

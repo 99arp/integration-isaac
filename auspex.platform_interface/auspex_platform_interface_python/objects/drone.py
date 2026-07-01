@@ -20,8 +20,6 @@ from pegasus.simulator.logic.vehicle_manager import VehicleManager
 from .sensors.camera import CameraSensor
 from .sensors.stereo_depth_camera import StereoDepthCameraSensor
 from .sensors.sensor import Sensor 
-from .drone_light import DroneLight
-from .drone_controller import DroneController
 
 
 def _resolve_px4_dir(raw_px4_dir: Any) -> str:
@@ -83,7 +81,6 @@ class Drone:
         self.px4_launch_tool = None
         self._px4_launch_pending = False
         self._drone_backend = None
-        self._controller: DroneController | None = None
         self._quad: Multirotor | None = None
         self._node = None
         self.pose_publisher = None
@@ -119,31 +116,6 @@ class Drone:
         # NOTE: attach_sensors is NOT called here.
         # The spawner must call  await drone.attach_sensors_async()
         # AFTER world.reset_async() so that the render pipeline is ready.
-
-        # Only attach a light if the config includes a "light" block
-        light_cfg = self._drone_config.get("light")
-        if light_cfg:
-            light = DroneLight(
-                drone_prim_path=self._drone_prim,
-                intensity=float(light_cfg.get("intensity", 50000.0)),
-                exposure=float(light_cfg.get("exposure", 0.0)),
-                width=float(light_cfg.get("width", 1.0)),
-                height=float(light_cfg.get("height", 1.0)),
-                enable_color_temperature=bool(light_cfg.get("enable_color_temperature", False)),
-                color_temperature=float(light_cfg.get("color_temperature", 6500.0)),
-                color=tuple(light_cfg.get("color", [1.0, 1.0, 1.0])),
-                offset=tuple(light_cfg.get("offset", [0.0, 0.0, -0.15])),
-                beam_enabled=bool(light_cfg.get("beam_enabled", True)),
-                beam_length=float(light_cfg.get("beam_length", 8.0)),
-                beam_radius=float(light_cfg.get("beam_radius", 0.35)),
-                beam_opacity=float(light_cfg.get("beam_opacity", 0.12)),
-                beam_color=(
-                    tuple(light_cfg.get("beam_color"))
-                    if light_cfg.get("beam_color") is not None
-                    else None
-                ),
-            )
-            self._controller = DroneController(light=light)
 
         print(f"spawn drone {self._drone_name}")
 
@@ -205,21 +177,6 @@ class Drone:
                 carb.log_error(
                     f"Failed to attach sensor {sensor.__class__.__name__} "
                     f"for {self._drone_name}: {e}"
-                )
-                import traceback
-                traceback.print_exc()
-
-        # Initialise the drone controller (creates light prim on stage) and
-        # wire it into the PX4 backend so MAVLink light commands take effect.
-        if self._controller is not None:
-            try:
-                self._controller.initialize(
-                    self._pegasus.world.stage,
-                    backend=self._drone_backend,
-                )
-            except Exception as e:
-                carb.log_error(
-                    f"Failed to initialise DroneController for {self._drone_name}: {e}"
                 )
                 import traceback
                 traceback.print_exc()
@@ -344,17 +301,7 @@ class Drone:
 
         print(px4_config, "for drone", self._drone_name)
 
-        # Use the Auspex-extended backend so we can intercept light commands
-        light_cfg = drone_config.get("light")
-        backend_kwargs = {}
-        if light_cfg:
-            backend_kwargs["light_servo_channel"] = int(light_cfg.get("servo_channel", 9))
-            backend_kwargs["light_pwm_threshold"] = float(light_cfg.get("pwm_threshold", 1500.0))
-            if light_cfg.get("light_actuator_index") is not None:
-                backend_kwargs["light_actuator_index"] = int(light_cfg["light_actuator_index"])
-            if light_cfg.get("light_actuator_threshold") is not None:
-                backend_kwargs["light_actuator_threshold"] = float(light_cfg["light_actuator_threshold"])
-        px4_backend = AuspexPX4Backend(px4_config, **backend_kwargs)
+        px4_backend = AuspexPX4Backend(px4_config)
         backends = [px4_backend]
         self._drone_backend = px4_backend
         cfg.backends = backends
@@ -543,14 +490,6 @@ class Drone:
                     carb.log_warn(f"Failed to shutdown PX4LaunchTool for {self._drone_name}: {e}")
                 finally:
                     self.px4_launch_tool = None
-
-            if self._controller is not None:
-                try:
-                    self._controller.destroy()
-                except Exception as e:
-                    carb.log_warn(f"Failed to destroy DroneController for {self._drone_name}: {e}")
-                finally:
-                    self._controller = None
 
             if self._node is not None:
                 try:

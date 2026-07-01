@@ -29,25 +29,6 @@ function(settings, placement)
     ],
   };
 
-  local searchlight = {
-    servo_channel: 9,
-    pwm_threshold: 1500,
-    light_actuator_index: 5,
-    light_actuator_threshold: 0.5,
-    intensity: 600000.0,
-    exposure: 0.0,
-    width: 5.0,
-    height: 5.0,
-    enable_color_temperature: settings.searchlight_enable_color_temperature,
-    color_temperature: 6500.0,
-    color: [1.0, 0.98, 0.95],
-    offset: [0.0, 0.0, 0.2],
-    beam_enabled: settings.searchlight_beam_enabled,
-    beam_length: 4.0,
-    beam_radius: 0.25,
-    beam_opacity: 0.22,
-  };
-
   local gps_item(list, i) =
     if list != null && std.length(list) >= i then list[i - 1] else null;
 
@@ -92,7 +73,6 @@ function(settings, placement)
       },
       aero_platform_id: settings.team_namespace + "_" + agent,
       min_clearance_m: settings.drone_min_clearance_m,
-      [if i == 1 then "light"]: searchlight,
     } + field_if("position", spawn_position);
 
   {

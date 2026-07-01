@@ -171,14 +171,12 @@ class RuntimeSpawner:
             key in spawn_config
             for key in ("ros_topic_identifier", "ros_namespace", "entity_namespace")
         )
-        cmd_vel_topic_explicit = "cmd_vel_topic" in spawn_config
         public_type = self._public_spawn_type(canonical_type)
         self._resolve_usd_model(public_type, spawn_config)
         self._apply_runtime_defaults(
             canonical_type,
             spawn_config,
             ros_namespace_explicit=ros_namespace_explicit,
-            cmd_vel_topic_explicit=cmd_vel_topic_explicit,
         )
         self._validate_runtime_config(canonical_type, spawn_config)
         return canonical_type, spawn_config
@@ -303,12 +301,10 @@ class RuntimeSpawner:
             if old_namespace == default_old_namespace:
                 namespace = self._normalize_ros_namespace(candidate)
                 cfg["ros_topic_identifier"] = namespace
-                cfg["ros_namespace"] = namespace
-                if (
-                    canonical_type == "carters"
-                    and str(cfg.get("cmd_vel_topic", "")) == f"/{default_old_namespace}/cmd_vel"
-                ):
-                    cfg["cmd_vel_topic"] = f"/{namespace}/cmd_vel"
+                if canonical_type == "carters":
+                    cfg.pop("ros_namespace", None)
+                else:
+                    cfg["ros_namespace"] = namespace
             self._scene_spawner.info(
                 f"[RuntimeSpawner] Renamed duplicate {self._public_spawn_type(canonical_type)} "
                 f"{label!r} -> {candidate!r}"
@@ -597,7 +593,6 @@ class RuntimeSpawner:
         cfg: dict,
         *,
         ros_namespace_explicit: bool = False,
-        cmd_vel_topic_explicit: bool = False,
     ) -> None:
         scene = self._scene_spawner
         idx = self._next_runtime_index(canonical_type)
@@ -656,8 +651,7 @@ class RuntimeSpawner:
             namespace = self._apply_ros_namespace_default(
                 cfg, cfg["stage_prefix"], ros_namespace_explicit
             )
-            if not ros_namespace_explicit:
-                cfg.pop("ros_namespace", None)
+            cfg.pop("ros_namespace", None)
             cfg.setdefault("spawn_in_glade", True)
             cfg.setdefault("init_yaw", 0.0)
             cfg.setdefault(
@@ -685,8 +679,6 @@ class RuntimeSpawner:
                 self._first_config_value("carters", "enable_cameras", True),
             )
             cfg.setdefault("min_clearance_m", 1.0)
-            if not cmd_vel_topic_explicit:
-                cfg["cmd_vel_topic"] = f"/{namespace}/cmd_vel" if ros_namespace_explicit else "/cmd_vel"
             return
 
         if canonical_type == "animals":
