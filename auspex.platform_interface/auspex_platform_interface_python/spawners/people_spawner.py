@@ -3,8 +3,7 @@ from pxr import Sdf
 import omni.kit.app
 
 from .base import BaseSpawner
-from ..objects.people import Person
-from ..objects.people_controller import SimplePeopleController
+from ..objects.people import Person, SimplePeopleController
 
 
 class PeopleSpawner(BaseSpawner):

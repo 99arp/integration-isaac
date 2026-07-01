@@ -27,8 +27,8 @@ from .utils.physics import setup_physics
 from .utils.position_helper import ensure_terrain_collider
 from .utils.scene_cache import SceneCache, compute_scene_cache_key, resolve_cache_dir
 from .utils.startup_view import focus_startup_view_on_target
-from .runtime_spawner import RuntimeSpawner
-from .world_manager import WorldManagerRosNode
+from .runtime_entity_spawner import RuntimeEntitySpawner
+from .world_manager_ros_node import WorldManagerRosNode
 
 import rclpy
 import omni.kit.app
@@ -83,9 +83,9 @@ class NormalSpawner:
             rclpy.init()
         except Exception:
             warn("RCLPY already initialized")
-        self._runtime_spawner = RuntimeSpawner(self)
+        self._runtime_entity_spawner = RuntimeEntitySpawner(self)
         self._world_manager = WorldManagerRosNode(
-            self._runtime_spawner,
+            self._runtime_entity_spawner,
             self.config.get("world_manager", {}) or {},
             warn,
             info,

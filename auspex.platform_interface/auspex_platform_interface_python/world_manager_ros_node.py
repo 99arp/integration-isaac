@@ -7,7 +7,7 @@ from typing import Callable
 
 import omni.kit.app
 
-from .drone_aero_manager import DroneAeroManager
+from .aero import DroneAeroManager
 
 try:
     import rclpy
@@ -54,12 +54,12 @@ class WorldManagerRosNode:
 
     def __init__(
         self,
-        runtime_spawner,
+        runtime_entity_spawner,
         config: dict | None,
         warn: Callable[[str], None],
         info: Callable[[str], None],
     ) -> None:
-        self._runtime_spawner = runtime_spawner
+        self._runtime_entity_spawner = runtime_entity_spawner
         self._config = config or {}
         self._warn = warn
         self._info = info
@@ -212,6 +212,23 @@ class WorldManagerRosNode:
         except Exception as exc:
             self._warn(f"[WorldManager] Failed to publish world ready: {exc}")
 
+    def launch_aero_for_drones(self, drone_configs) -> None:
+        """Launch AUSPEX-AERO for drones created by the static scene path."""
+        for drone_config in drone_configs or []:
+            if not isinstance(drone_config, dict):
+                self._warn(f"[WorldManager] Static AERO launch skipped for invalid drone config: {type(drone_config).__name__}")
+                continue
+            try:
+                self._drone_aero_manager.launch_for_drone(drone_config)
+            except Exception as exc:
+                name = (
+                    drone_config.get("aero_platform_id")
+                    or drone_config.get("ros_topic_identifier")
+                    or drone_config.get("name")
+                    or "unknown"
+                )
+                self._warn(f"[WorldManager] Static AERO launch failed for {name}: {exc}")
+
     def _ready_qos_profile(self):
         if QoSProfile is None or QoSDurabilityPolicy is None:
             return 1
@@ -239,7 +256,7 @@ class WorldManagerRosNode:
     def _handle_spawn_entity(self, request, response):
         try:
             payload = self._spawn_entity_payload(request)
-            spawn_requests = self._runtime_spawner.prepare_runtime_spawn_requests(
+            spawn_requests = self._runtime_entity_spawner.prepare_runtime_spawn_requests(
                 payload
             )
         except Exception as exc:
@@ -264,7 +281,7 @@ class WorldManagerRosNode:
 
     def _handle_spawn_string(self, message) -> None:
         try:
-            spawn_requests = self._runtime_spawner.prepare_runtime_spawn_requests(
+            spawn_requests = self._runtime_entity_spawner.prepare_runtime_spawn_requests(
                 getattr(message, "data", "")
             )
         except Exception as exc:
@@ -287,7 +304,7 @@ class WorldManagerRosNode:
             return self._set_delete_entity_response(
                 response, False, "delete request must include entity"
             )
-        if not self._runtime_spawner.has_runtime_entity(entity):
+        if not self._runtime_entity_spawner.has_runtime_entity(entity):
             self._warn(f"[WorldManager] Rejected delete request; no entity matches {entity!r}")
             return self._set_delete_entity_response(
                 response, False, f"no runtime entity matches {entity!r}"
@@ -418,15 +435,15 @@ class WorldManagerRosNode:
 
     async def _spawn_many(self, spawn_requests: list[tuple[str, dict]]) -> None:
         for spawn_type, spawn_config in spawn_requests:
-            await self._runtime_spawner.spawn_runtime_config(spawn_type, spawn_config)
+            await self._runtime_entity_spawner.spawn_runtime_config(spawn_type, spawn_config)
             if spawn_type == "drones":
-                self._drone_aero_manager.launch_for_drone(spawn_config)
+                self.launch_aero_for_drones([spawn_config])
 
     async def spawn_many(self, spawn_requests: list[tuple[str, dict]]) -> None:
         await self._spawn_many(spawn_requests)
 
     async def _remove_one(self, entity: str) -> None:
-        await self._runtime_spawner.remove_runtime_entity(entity)
+        await self._runtime_entity_spawner.remove_runtime_entity(entity)
         self._drone_aero_manager.stop_for_entity(entity)
 
     def _on_task_done(self, task: asyncio.Task) -> None:

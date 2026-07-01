@@ -4,9 +4,9 @@ from pathlib import Path
 from typing import Any, Dict, List
 import re
 from pegasus.simulator.logic.backends.px4_mavlink_backend import (
+	PX4MavlinkBackend,
 	PX4MavlinkBackendConfig,
 )
-from .auspex_px4_backend import AuspexPX4Backend
 from pegasus.simulator.logic.vehicles.multirotor import Multirotor, MultirotorConfig
 from pegasus.simulator.params import ROBOTS
 from scipy.spatial.transform import Rotation
@@ -301,7 +301,7 @@ class Drone:
 
         print(px4_config, "for drone", self._drone_name)
 
-        px4_backend = AuspexPX4Backend(px4_config)
+        px4_backend = PX4MavlinkBackend(px4_config)
         backends = [px4_backend]
         self._drone_backend = px4_backend
         cfg.backends = backends

@@ -13,8 +13,8 @@ from std_msgs.msg import Float32MultiArray
 
 from pegasus.simulator.logic.people.person_controller import PersonController
 
-from ..core.agent_registry import remove_agent, route_avoiding, update_agent
-from ..utils.terminal_logger import warn
+from ...core.agent_registry import remove_agent, route_avoiding, update_agent
+from ...utils.terminal_logger import warn
 
 class SimplePeopleController(PersonController):
 	"""Minimal controller that sends a person to target positions."""

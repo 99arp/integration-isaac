@@ -12,7 +12,7 @@ import omni.usd
 from pxr import Sdf
 
 
-class RuntimeSpawner:
+class RuntimeEntitySpawner:
     """Spawn configured entities after the normal scene has been initialized."""
 
     _SUPPORTED_TYPES = {
@@ -76,14 +76,14 @@ class RuntimeSpawner:
         async with self._runtime_spawn_lock:
             await self._scene_spawner.ensure_scene_ready()
             ctx = replace(self._scene_spawner.runtime_spawn_context(), runtime=True)
-            spawner, config_attr = self._runtime_spawner_entry(canonical_type)
+            spawner, config_attr = self._entity_spawner_entry(canonical_type)
             if self._duplicate_is_idempotent(canonical_type, spawn_config, spawner):
                 return
             await self._remove_stale_duplicate_stage_paths(ctx, canonical_type, spawn_config, spawner)
             self._ensure_unique_runtime_name(canonical_type, spawn_config)
             original_configs = getattr(spawner, config_attr)
             label = spawn_config.get("name") or spawn_config.get("stage_prefix") or "unnamed"
-            self._scene_spawner.info(f"[RuntimeSpawner] Spawn: {canonical_type} {label}")
+            self._scene_spawner.info(f"[RuntimeEntitySpawner] Spawn: {canonical_type} {label}")
             try:
                 setattr(spawner, config_attr, [spawn_config])
                 await spawner.spawn(ctx)
@@ -101,7 +101,7 @@ class RuntimeSpawner:
             await self._scene_spawner.ensure_scene_ready()
             ctx = replace(self._scene_spawner.runtime_spawn_context(), runtime=True)
             for canonical_type in ("drones", "people", "carters", "animals", "objects"):
-                spawner, _ = self._runtime_spawner_entry(canonical_type)
+                spawner, _ = self._entity_spawner_entry(canonical_type)
                 for spawned in list(getattr(spawner, "spawned", []) or []):
                     if not self._matches_spawned_entity(spawned, label):
                         continue
@@ -115,11 +115,11 @@ class RuntimeSpawner:
                     self._save_current_spawned_paths(spawner)
                     if canonical_type == "drones":
                         self._scene_spawner.spawned_drones = self._scene_spawner._drone_spawner.spawned
-                    self._scene_spawner.info(f"[RuntimeSpawner] Removed: {label}")
+                    self._scene_spawner.info(f"[RuntimeEntitySpawner] Removed: {label}")
                     return
 
             if label.startswith("/") and self._remove_stage_prim(ctx, label):
-                self._scene_spawner.info(f"[RuntimeSpawner] Removed stage prim: {label}")
+                self._scene_spawner.info(f"[RuntimeEntitySpawner] Removed stage prim: {label}")
                 return
 
         raise ValueError(f"no runtime entity matches {label!r}")
@@ -129,7 +129,7 @@ class RuntimeSpawner:
         if not label:
             return False
         for canonical_type in ("drones", "people", "carters", "animals", "objects"):
-            spawner, _ = self._runtime_spawner_entry(canonical_type)
+            spawner, _ = self._entity_spawner_entry(canonical_type)
             for spawned in getattr(spawner, "spawned", []) or []:
                 if self._matches_spawned_entity(spawned, label):
                     return True
@@ -227,7 +227,7 @@ class RuntimeSpawner:
             raise ValueError(f"{public_type} model {model_name!r} not found at {usd_path}")
         cfg["usd_path"] = str(usd_path)
 
-    def _runtime_spawner_entry(self, canonical_type: str):
+    def _entity_spawner_entry(self, canonical_type: str):
         scene = self._scene_spawner
         if canonical_type == "drones":
             return scene._drone_spawner, "_drone_configs"
@@ -242,11 +242,11 @@ class RuntimeSpawner:
         raise ValueError(f"unsupported canonical spawn type {canonical_type!r}")
 
     def _next_runtime_index(self, canonical_type: str) -> int:
-        spawner, _ = self._runtime_spawner_entry(canonical_type)
+        spawner, _ = self._entity_spawner_entry(canonical_type)
         return len(getattr(spawner, "spawned", []) or []) + 1
 
     def _first_config_value(self, canonical_type: str, key: str, default=None):
-        _, config_attr = self._runtime_spawner_entry(canonical_type)
+        _, config_attr = self._entity_spawner_entry(canonical_type)
         configs = getattr(self._scene_spawner, config_attr, []) or []
         if configs and isinstance(configs[0], dict) and key in configs[0]:
             return deepcopy(configs[0][key])
@@ -306,7 +306,7 @@ class RuntimeSpawner:
                 else:
                     cfg["ros_namespace"] = namespace
             self._scene_spawner.info(
-                f"[RuntimeSpawner] Renamed duplicate {self._public_spawn_type(canonical_type)} "
+                f"[RuntimeEntitySpawner] Renamed duplicate {self._public_spawn_type(canonical_type)} "
                 f"{label!r} -> {candidate!r}"
             )
             return
@@ -326,7 +326,7 @@ class RuntimeSpawner:
             return False
         path_hint = ", ".join(paths)
         self._scene_spawner.info(
-            f"[RuntimeSpawner] Spawn already exists: {self._public_spawn_type(canonical_type)} "
+            f"[RuntimeEntitySpawner] Spawn already exists: {self._public_spawn_type(canonical_type)} "
             f"{label!r} ({path_hint}); treating duplicate request as no-op"
         )
         return True
@@ -349,13 +349,13 @@ class RuntimeSpawner:
             return
 
         self._scene_spawner.warn(
-            f"[RuntimeSpawner] Removed stale untracked {self._public_spawn_type(canonical_type)} "
+            f"[RuntimeEntitySpawner] Removed stale untracked {self._public_spawn_type(canonical_type)} "
             f"stage path(s) before respawn: {', '.join(removed)}"
         )
         if not await self._wait_for_stage_paths_absent(paths):
             still_present = [path for path in paths if self._any_stage_path_exists([path])]
             self._scene_spawner.warn(
-                f"[RuntimeSpawner] Stale {self._public_spawn_type(canonical_type)} stage path(s) "
+                f"[RuntimeEntitySpawner] Stale {self._public_spawn_type(canonical_type)} stage path(s) "
                 f"still present after removal wait: {', '.join(still_present)}"
             )
 
