@@ -7,8 +7,6 @@ from typing import Callable
 
 import omni.kit.app
 
-from .aero import DroneAeroManager
-
 try:
     import rclpy
 except Exception: 
@@ -73,7 +71,6 @@ class WorldManagerRosNode:
         self._ready_advertised = False
         self._update_sub = None
         self._tasks: set[asyncio.Task] = set()
-        self._drone_aero_manager = DroneAeroManager(self._config.get("aero"), warn, info)
         self._spin_failed = False
 
     def start(self) -> None:
@@ -173,7 +170,6 @@ class WorldManagerRosNode:
             except Exception:
                 pass
         self._tasks.clear()
-        self._drone_aero_manager.shutdown()
 
         if self._update_sub is not None:
             try:
@@ -212,23 +208,6 @@ class WorldManagerRosNode:
         except Exception as exc:
             self._warn(f"[WorldManager] Failed to publish world ready: {exc}")
 
-    def launch_aero_for_drones(self, drone_configs) -> None:
-        """Launch AUSPEX-AERO for drones created by the static scene path."""
-        for drone_config in drone_configs or []:
-            if not isinstance(drone_config, dict):
-                self._warn(f"[WorldManager] Static AERO launch skipped for invalid drone config: {type(drone_config).__name__}")
-                continue
-            try:
-                self._drone_aero_manager.launch_for_drone(drone_config)
-            except Exception as exc:
-                name = (
-                    drone_config.get("aero_platform_id")
-                    or drone_config.get("ros_topic_identifier")
-                    or drone_config.get("name")
-                    or "unknown"
-                )
-                self._warn(f"[WorldManager] Static AERO launch failed for {name}: {exc}")
-
     def _ready_qos_profile(self):
         if QoSProfile is None or QoSDurabilityPolicy is None:
             return 1
@@ -240,11 +219,6 @@ class WorldManagerRosNode:
         return qos
 
     def _on_update(self, _event) -> None:
-        try:
-            self._drone_aero_manager.tick()
-        except Exception as exc:
-            self._warn(f"[WorldManager] AERO retry tick failed: {exc}")
-
         if self._node is None or rclpy is None or self._spin_failed:
             return
         try:
@@ -436,15 +410,12 @@ class WorldManagerRosNode:
     async def _spawn_many(self, spawn_requests: list[tuple[str, dict]]) -> None:
         for spawn_type, spawn_config in spawn_requests:
             await self._runtime_entity_spawner.spawn_runtime_config(spawn_type, spawn_config)
-            if spawn_type == "drones":
-                self.launch_aero_for_drones([spawn_config])
 
     async def spawn_many(self, spawn_requests: list[tuple[str, dict]]) -> None:
         await self._spawn_many(spawn_requests)
 
     async def _remove_one(self, entity: str) -> None:
         await self._runtime_entity_spawner.remove_runtime_entity(entity)
-        self._drone_aero_manager.stop_for_entity(entity)
 
     def _on_task_done(self, task: asyncio.Task) -> None:
         self._tasks.discard(task)

@@ -78,6 +78,8 @@ class RuntimeEntitySpawner:
             ctx = replace(self._scene_spawner.runtime_spawn_context(), runtime=True)
             spawner, config_attr = self._entity_spawner_entry(canonical_type)
             if self._duplicate_is_idempotent(canonical_type, spawn_config, spawner):
+                if canonical_type == "drones":
+                    self._scene_spawner.launch_aero_for_drones([spawn_config])
                 return
             await self._remove_stale_duplicate_stage_paths(ctx, canonical_type, spawn_config, spawner)
             self._ensure_unique_runtime_name(canonical_type, spawn_config)
@@ -89,6 +91,7 @@ class RuntimeEntitySpawner:
                 await spawner.spawn(ctx)
                 if canonical_type == "drones":
                     self._scene_spawner.spawned_drones = self._scene_spawner._drone_spawner.spawned
+                    self._scene_spawner.launch_aero_for_drones([spawn_config])
             finally:
                 setattr(spawner, config_attr, original_configs)
 
@@ -115,6 +118,7 @@ class RuntimeEntitySpawner:
                     self._save_current_spawned_paths(spawner)
                     if canonical_type == "drones":
                         self._scene_spawner.spawned_drones = self._scene_spawner._drone_spawner.spawned
+                        self._scene_spawner.stop_aero_for_entity(label)
                     self._scene_spawner.info(f"[RuntimeEntitySpawner] Removed: {label}")
                     return
 
