@@ -596,6 +596,24 @@ def build_top_mesh_arrays(z_top, cell_x, cell_y, image_top_at_positive_y=True):
     return points, np.asarray(idx, np.int32), np.asarray(fcounts, np.int32)
 
 
+def write_terrain_height_raster(path, z_top, cell_x, cell_y, origin_is_center, aoi_width_m, aoi_length_m):
+    """Write the generated terrain surface in mission-local metres for ROS consumers."""
+    try:
+        out_path = Path(path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        z_local = np.asarray(z_top[::-1, :], dtype=np.float32)
+        h, w = z_local.shape
+        x = np.arange(w, dtype=np.float32) * float(cell_x)
+        y = np.arange(h, dtype=np.float32) * float(cell_y)
+        if origin_is_center:
+            x -= float(aoi_width_m) / 2.0
+            y -= float(aoi_length_m) / 2.0
+        np.savez_compressed(out_path, x=x, y=y, z=z_local)
+        info(f"Terrain height raster saved: {out_path}")
+    except Exception as exc:
+        warn(f"Failed to write terrain height raster {path}: {exc}")
+
+
 def compute_vertex_normals(points, indices):
     tris = indices.reshape(-1, 3)
     pa = points[tris[:,0]]; pb = points[tris[:,1]]; pc = points[tris[:,2]]
@@ -980,6 +998,17 @@ def generate_terrain(config: dict) -> None:
             )
             warn(f"[TerrainBlend] Terrain-driven masks saved: {len(mask_paths)} in {masks_dir}")
     
+    height_raster_path = Path(config.temp_output_dir) / "terrain_height.npz"
+    write_terrain_height_raster(
+        height_raster_path,
+        Z,
+        cell_x,
+        cell_y,
+        config.origin_is_center,
+        config.aoi_width_m,
+        config.aoi_length_m,
+    )
+
     pts_top_m, idx_top, fcnt_top = build_top_mesh_arrays(Z, cell_x, cell_y, image_top_at_positive_y=True)
     if config.origin_is_center:
         pts_top_m[:, 0] -= float(config.aoi_width_m) / 2.0
