@@ -9,7 +9,6 @@ import omni.syntheticdata
 import omni.syntheticdata._syntheticdata as sd
 from isaacsim.sensors.camera import Camera
 
-from ...camera_zmq_publisher import CameraZMQPublisher
 from .sensor import Sensor
 
 
@@ -22,36 +21,13 @@ class CameraSensor(Sensor):
         camera_name: str,
         camera_settings: Dict[str, Any],
         camera_defaults: Dict[str, Any],
-        enable_zmq_cameras: bool,
-        enable_ros_publisher: bool,
-        zmq_base_port: int,
-        camera_publishers: List[CameraZMQPublisher],
         camera_objects: Dict[str, Camera],
     ) -> None:
         self._drone_prim = drone_prim
         self._camera_name = camera_name
         self._camera_settings = camera_settings
         self._camera_defaults = camera_defaults
-        self._enable_zmq_cameras = enable_zmq_cameras
-        self._enable_ros_publisher = enable_ros_publisher
-        self._zmq_base_port = zmq_base_port
-        self._camera_publishers = camera_publishers
         self._camera_objects = camera_objects
-
-    @staticmethod
-    def _parse_publish_modes(publisher_field) -> set:
-        """Normalise the ``publisher`` config value to a set of modes.
-
-        Accepts:
-          * ``"zmq"``  / ``"ros"``  / ``"both"``
-          * ``["zmq", "ros"]``  (list form)
-        Returns a set like ``{"zmq"}`` or ``{"zmq", "ros"}``.
-        """
-        if isinstance(publisher_field, list):
-            return set(publisher_field)
-        if publisher_field == "both":
-            return {"zmq", "ros"}
-        return {publisher_field}
 
     async def attach(self) -> None:
         camera_prim_path = f"{self._drone_prim}/body/{self._camera_name}"
@@ -86,8 +62,6 @@ class CameraSensor(Sensor):
         self._camera_objects[camera_instance_name] = cam
 
         # --- Wait for the render product to become ready ------------------
-        # Both ZMQ (get_rgba) and ROS (writer.attach to render_product)
-        # need the render pipeline to be initialised first.
         for _ in range(10):
             await asyncio.sleep(0.5)
             try:
@@ -97,41 +71,19 @@ class CameraSensor(Sensor):
             except Exception:
                 pass
 
-        # --- Determine which publish transports to activate ---------------
-        publisher_field = self._camera_settings.get(
-            "publisher", "zmq" if self._enable_zmq_cameras else "ros"
-        )
-        modes = self._parse_publish_modes(publisher_field)
-
         publish_info: List[str] = []  # for the summary print
 
-        # ── ZMQ ───────────────────────────────────────────────────────────
-        if "zmq" in modes and "observer" not in camera_instance_name.lower():
-            camera_index = len(self._camera_publishers)
-            zmq_port = self._camera_settings.get("zmq_port") or (self._zmq_base_port + camera_index)
-
-            publisher = CameraZMQPublisher(
-                camera=cam,
-                camera_name=camera_instance_name,
-                zmq_port=zmq_port,
-                frequency=self._camera_defaults["FPS"],
-            )
-            self._camera_publishers.append(publisher)
-            publisher.start()
-            publish_info.append(f"ZMQ port {zmq_port}")
-
         # ── ROS 2 ─────────────────────────────────────────────────────────
-        if "ros" in modes:
-            try:
-                self._publish_ros(cam, self._camera_defaults["FPS"])
-                topic = self._camera_settings.get("ros2_topic") or (camera_instance_name + "_rgb")
-                publish_info.append(f"ROS topic {topic}")
-            except Exception as e:
-                print(
-                    f"[CameraSensor] Failed to set up ROS publisher for "
-                    f"'{camera_instance_name}': {e}  "
-                    f"(is the isaacsim.ros2.bridge extension enabled?)"
-                )
+        try:
+            self._publish_ros(cam, self._camera_defaults["FPS"])
+            topic = self._camera_settings.get("ros2_topic") or (camera_instance_name + "_rgb")
+            publish_info.append(f"ROS topic {topic}")
+        except Exception as e:
+            print(
+                f"[CameraSensor] Failed to set up ROS publisher for "
+                f"'{camera_instance_name}': {e}  "
+                f"(is the isaacsim.ros2.bridge extension enabled?)"
+            )
 
         transport_str = ", ".join(publish_info) if publish_info else "no publisher"
         print(

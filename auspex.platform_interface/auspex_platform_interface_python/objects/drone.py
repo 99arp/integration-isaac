@@ -22,7 +22,6 @@ from .sensors.stereo_depth_camera import StereoDepthCameraSensor
 from .sensors.sensor import Sensor 
 from .drone_light import DroneLight
 from .drone_controller import DroneController
-from ..utils.log_publisher import LogPublisher
 
 
 def _resolve_px4_dir(raw_px4_dir: Any) -> str:
@@ -78,15 +77,12 @@ class Drone:
         # Resource tracking for cleanup()
         self._drone_prim = f"/World/Drones/{self._drone_name}"
         self._sensors: List[Sensor] = []
-        self._camera_publishers: List[Any] = []
         self._camera_objects: Dict[str, Any] = {}
-        self._ports_in_use: set[int] = set()
         self._cleaned_up = False
         # initialized in load_drone
         self.px4_launch_tool = None
         self._px4_launch_pending = False
         self._drone_backend = None
-        self._log_publisher = None
         self._controller: DroneController | None = None
         self._quad: Multirotor | None = None
         self._node = None
@@ -253,9 +249,7 @@ class Drone:
           * ``"camera"``        – standard RGB camera (default)
           * ``"stereo_depth"``  – stereoscopic depth camera (SingleViewDepthSensor)
 
-        Each entry's ``publisher`` field controls output transport:
-          * ``"zmq"``  – ZMQ publisher (default)
-          * ``"ros"``  – ROS 2 publisher
+        Cameras are always published over ROS 2.
         """
 
         print(f"build sensors for drone {self._drone_name}")
@@ -273,13 +267,6 @@ class Drone:
         camera_defaults.setdefault("Width", 640)
         camera_defaults.setdefault("Height", 480)
 
-        # Global publish mode ("zmq" or "ros"); per-camera can override.
-        global_publish_mode = sensors_config.get("publish_mode", "zmq")
-        enable_zmq = global_publish_mode == "zmq"
-        enable_ros = global_publish_mode == "ros"
-
-        zmq_base_port = sensors_config.get("zmq_base_port", 5555)
-
         for camera_entry in cameras_list:
             if not isinstance(camera_entry, dict) or not camera_entry:
                 continue
@@ -291,15 +278,6 @@ class Drone:
             camera_settings = {"name": camera_name, **camera_settings}
 
             cam_type = camera_settings.get("type", "camera")
-            publisher = camera_settings.get("publisher", global_publish_mode)
-
-            # Normalise publisher to a set for the "both" / list support
-            if isinstance(publisher, list):
-                pub_modes = set(publisher)
-            elif publisher == "both":
-                pub_modes = {"zmq", "ros"}
-            else:
-                pub_modes = {publisher}
 
             if cam_type == "stereo_depth":
                 # ── Stereoscopic depth camera (always publishes over ROS) ──
@@ -321,10 +299,6 @@ class Drone:
                         camera_name=camera_name,
                         camera_settings=camera_settings,
                         camera_defaults=camera_defaults,
-                        enable_zmq_cameras="zmq" in pub_modes,
-                        enable_ros_publisher="ros" in pub_modes,
-                        zmq_base_port=zmq_base_port,
-                        camera_publishers=self._camera_publishers,
                         camera_objects=self._camera_objects,
                     )
                 )
@@ -338,18 +312,8 @@ class Drone:
         px4_config_def = drone_config.get("px4_mavlink_backend", {})
         px4_autolaunch = bool(px4_config_def.get("px4_autolaunch", True))
         vehicle_id = int(px4_config_def.get("vehicle_id", 1))
-        # Per-drone PX4 log ZMQ port from config.jsonnet (px4_log_zmq_port)
-        log_port = drone_config.get("px4_log_zmq_port")
-        if log_port is None:
-            carb.log_warn(
-                f"No px4_log_zmq_port configured for {self._drone_name}; PX4 logs will not be published over ZMQ."
-            )
 
         cfg = MultirotorConfig()
-
-        # Initialize per-drone LogPublisher if not provided by caller
-        if self._log_publisher is None and log_port is not None:
-            self._log_publisher = LogPublisher(port=log_port)
 
         # Use configured PX4 dir; fall back to the instance-level px4_dir.
         launch_px4_dir = _resolve_px4_dir(px4_config_def.get("px4_dir") or self._px4_dir)
@@ -552,14 +516,6 @@ class Drone:
 
         self._remove_pose_callback()
 
-        # Stop all ZMQ camera publishers and release their ports
-        for pub in self._camera_publishers:
-            try:
-                pub.stop()
-            except Exception as e:
-                carb.log_warn(f"Failed to stop ZMQ publisher for {self._drone_name}: {e}")
-        self._camera_publishers.clear()
-
         try:
             if self._drone_backend is not None:
                 try:
@@ -571,14 +527,6 @@ class Drone:
                 self._pegasus.world.RemovePrim(self._drone_prim)
             except Exception as e:
                 carb.log_warn(f"Failed to remove prim {self._drone_prim} for {self._drone_name}: {e}")
-
-            if self._log_publisher is not None:
-                try:
-                    self._log_publisher.close()
-                except Exception as e:
-                    carb.log_warn(f"Failed to close LogPublisher for {self._drone_name}: {e}")
-                finally:
-                    self._log_publisher = None
 
             try:
                 vm = VehicleManager.get_vehicle_manager()

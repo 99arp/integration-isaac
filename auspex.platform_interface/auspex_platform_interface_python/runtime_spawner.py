@@ -617,7 +617,7 @@ class RuntimeSpawner:
             )
             if isinstance(cfg.get("camera_defaults"), dict):
                 cfg["camera_defaults"].setdefault("DepthLayers", 1)
-            cfg.setdefault("sensors", {"publish_mode": "ros", "zmq_base_port": 5555, "cameras": []})
+            cfg.setdefault("sensors", {"cameras": []})
             backend = cfg.get("px4_mavlink_backend") or {}
             if not isinstance(backend, dict):
                 raise ValueError("drone px4_mavlink_backend must be an object")
@@ -669,12 +669,6 @@ class RuntimeSpawner:
                 ),
             )
             cfg.setdefault(
-                "control_mode",
-                self._first_config_value("carters", "control_mode", "ros"),
-            )
-            cfg.setdefault("loop", False)
-            cfg.setdefault("speed", 1.0)
-            cfg.setdefault(
                 "lidar_far_range_m",
                 self._first_config_value("carters", "lidar_far_range_m", 5.0),
             )
@@ -691,19 +685,6 @@ class RuntimeSpawner:
                 self._first_config_value("carters", "enable_cameras", True),
             )
             cfg.setdefault("min_clearance_m", 1.0)
-            cfg.setdefault("startup_settle_time_s", 1.0)
-            cfg.setdefault(
-                "drive_backend",
-                self._first_config_value("carters", "drive_backend", "cmd_vel"),
-            )
-            cfg.setdefault(
-                "cmd_vel_timeout_s",
-                self._first_config_value("carters", "cmd_vel_timeout_s", 0.5),
-            )
-            cfg.setdefault(
-                "disable_native_cmd_vel",
-                self._first_config_value("carters", "disable_native_cmd_vel", False),
-            )
             if not cmd_vel_topic_explicit:
                 cfg["cmd_vel_topic"] = f"/{namespace}/cmd_vel" if ros_namespace_explicit else "/cmd_vel"
             return

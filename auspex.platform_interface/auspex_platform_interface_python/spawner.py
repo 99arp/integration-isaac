@@ -11,7 +11,6 @@ from .spawners.people_spawner import PeopleSpawner
 from .spawners.animal_spawner import AnimalSpawner
 from .spawners.generic_object_spawner import GenericObjectSpawner
 from .spawners.context import SpawnContext
-from .utils.log_viewer import LogViewer
 from .objects.vegetation import Forest, find_broken_pointinstancers
 from .core.default_scene_manager import DefaultSceneManager
 from .core.geo_ref import GeoRefConfig, TerrainGeoConverter
@@ -92,9 +91,6 @@ class NormalSpawner:
             info,
         )
         self._world_manager.start()
-        # Log viewer subprocess management
-        self._log_viewer = LogViewer(self._drone_configs, warn, info)
-
     def on_play(self):
         if self._play_task is not None and not self._play_task.done():
             return
@@ -114,9 +110,6 @@ class NormalSpawner:
         if self._world_manager is not None:
             self._world_manager.shutdown()
             self._world_manager = None
-
-        # Stop the log viewer first
-        #self._log_viewer.stop()
 
         clear_tree_field()
         clear_agent_registry()
@@ -196,6 +189,9 @@ class NormalSpawner:
 
         await self._drone_spawner.spawn(ctx)
         self.spawned_drones = self._drone_spawner.spawned
+        if self._world_manager is not None:
+            # Static scene drones do not pass through runtime spawn, so trigger the same AERO owner here.
+            self._world_manager.launch_aero_for_drones(self._drone_configs)
         self._spawn_complete = True
 
     async def spawn_people(self, ctx: SpawnContext):

@@ -13,7 +13,6 @@ from .config import (
     build_launch_config,
     merged_aero_config,
 )
-from .diagnostics import warn_if_camera_port_will_not_match
 from .docker_client import AeroDockerClient
 from .policy import AeroLaunchPolicy, build_launch_policy
 from .process_registry import AeroLaunch, AeroProcessRegistry
@@ -141,7 +140,6 @@ class DroneAeroManager:
             ),
             aliases_for_spawn(spawn_config, config.platform_id),
         )
-        warn_if_camera_port_will_not_match(spawn_config, config.platform_id, self._warn)
         self._info(
             "[WorldManager] AUSPEX-AERO launched for "
             f"{config.platform_id}: fc={config.fc_address}, log={config.log_path}"

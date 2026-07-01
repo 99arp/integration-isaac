@@ -1,58 +1,42 @@
-"""ROS2-enabled Nova Carter wrapper using WheeledRobot + DifferentialController."""
+"""ROS2-only Nova Carter wrapper."""
 
 from __future__ import annotations
 
 import json
 import math
 import re
-import time
 from copy import deepcopy
 from pathlib import Path
 from typing import Optional, Sequence
 
-import numpy as np
 from scipy.spatial.transform import Rotation
 
 from ..utils.terminal_logger import info, warn
 import carb
 import omni.client
-import omni.kit.app
 import omni.usd
 from pxr import Gf, Sdf, Usd, UsdGeom
 from isaacsim.storage.native import get_assets_root_path
-from isaacsim.robot.wheeled_robots.robots import WheeledRobot
-from isaacsim.robot.wheeled_robots.controllers import DifferentialController
-from isaacsim.core.utils.types import ArticulationAction
 from isaacsim.core.utils.prims import define_prim
 
 from pegasus.simulator.logic.interface.pegasus_interface import PegasusInterface
 
 try:
     import rclpy
-    from geometry_msgs.msg import TransformStamped, Twist
+    from geometry_msgs.msg import TransformStamped
     from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
     from tf2_msgs.msg import TFMessage
 except Exception:  # pragma: no cover - depends on ROS runtime
     rclpy = None
     TransformStamped = None
-    Twist = None
     TFMessage = None
 
 
-DEFAULT_CARTER_NON_ROS_USD = "/Isaac/Robots/NVIDIA/NovaCarter/nova_carter.usd"
 DEFAULT_CARTER_ROS_USD = "/Isaac/Samples/ROS2/Robots/Nova_Carter_ROS.usd"
-DEFAULT_CARTER_USD = DEFAULT_CARTER_NON_ROS_USD
 DEFAULT_CARTER_FALLBACK_URL_BASE = (
     "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1"
 )
 
-# Nova Carter wheel parameters (meters)
-NOVA_CARTER_WHEEL_RADIUS = 0.125
-NOVA_CARTER_WHEEL_BASE = 0.413
-NOVA_CARTER_WHEEL_DOF_NAMES = ["joint_wheel_left", "joint_wheel_right"]
-DRIVE_BACKEND_CMD_VEL = "cmd_vel"
-DRIVE_BACKEND_WHEELS = "wheels"
-DRIVE_BACKEND_KINEMATIC = "kinematic"
 OMNI_LIDAR_CORE_API = "OmniSensorGenericLidarCoreAPI"
 RTX_LIDAR_PLUGIN_NAME = "omni.sensors.nv.lidar.lidar_core.plugin"
 LIDAR_MODEL_CONFIG_ATTRS = ("sensorModelConfig", "rtxsensor:modelConfig")
@@ -91,7 +75,11 @@ LIDAR_ENABLE_ATTRS = CAMERA_ENABLE_ATTRS
 
 
 class CarterRobot:
-    """Nova Carter with go-to waypoint support via DifferentialController."""
+    """Nova Carter spawned from the ROS2 USD graph.
+
+    Isaac-side local wheel, waypoint, and kinematic controllers are deliberately
+    absent. Runtime control must come from ROS topics wired into the USD graph.
+    """
 
     def __init__(
         self,
@@ -100,16 +88,6 @@ class CarterRobot:
         init_pos: Sequence[float] = (0.0, 0.0, 0.0),
         init_yaw: float = 0.0,
         usd_path: Optional[str] = None,
-        controller=None,
-        max_linear_speed: float = 1.0,
-        max_angular_speed: float = 2.0,
-        max_linear_accel: float = 1.5,
-        max_angular_accel: float = 3.0,
-        arrival_tolerance: float = 0.2,
-        heading_tolerance: float = 0.1,
-        startup_settle_time_s: float = 1.0,
-        enable_local_control: bool = True,
-        drive_backend: str = DRIVE_BACKEND_WHEELS,
         cmd_vel_topic: str = "/cmd_vel",
         pose_topic: Optional[str] = None,
         odom_topic: Optional[str] = None,
@@ -117,10 +95,6 @@ class CarterRobot:
         odom_matcher_topic: Optional[str] = None,
         set_target_topic: Optional[str] = None,
         navigate_to_pose_topic: Optional[str] = None,
-        cmd_vel_direct_control: bool = False,
-        cmd_vel_timeout_s: float = 0.5,
-        disable_native_cmd_vel: bool = True,
-        use_ros_carter: Optional[bool] = None,
         ros_namespace: Optional[str] = None,
         ros_topic_identifier: Optional[str] = None,
         lidar_far_range_m: float = 5.0,
@@ -131,6 +105,8 @@ class CarterRobot:
         lidar_parent_frame_id: str = "base_link",
         lidar_translation: Optional[Sequence[float]] = None,
         lidar_rotation_rpy: Optional[Sequence[float]] = None,
+        lidar_points_topic: Optional[str] = None,
+        imu_topic: Optional[str] = None,
         enable_cameras: bool = True,
         remove_front_cameras: bool = False,
     ) -> None:
@@ -151,22 +127,11 @@ class CarterRobot:
         self.odom_matcher_topic = str(odom_matcher_topic or f"{topic_prefix}/odom_matcher")
         self.set_target_topic = str(set_target_topic or f"{topic_prefix}/set_target")
         self.navigate_to_pose_topic = str(navigate_to_pose_topic or f"{topic_prefix}/navigate_to_pose")
-        self._cmd_vel_node = None
-        self._cmd_vel_publisher = None
-        self._cmd_vel_subscription = None
-        self._cmd_vel_direct_control = bool(cmd_vel_direct_control)
-        self._cmd_vel_timeout_s = max(0.0, float(cmd_vel_timeout_s))
-        self._cmd_vel_disable_native = bool(disable_native_cmd_vel)
-        self._last_cmd_vel = np.array([0.0, 0.0], dtype=float)
-        self._last_cmd_vel_monotonic: Optional[float] = None
-        self._use_ros_carter = self._infer_use_ros_carter(
-            use_ros_carter,
-            usd_path=usd_path,
-            enable_local_control=enable_local_control,
-            drive_backend=drive_backend,
-            cmd_vel_direct_control=cmd_vel_direct_control,
+        self.lidar_points_topic = self._absolute_topic(
+            lidar_points_topic or f"{topic_prefix}/scan/point_cloud"
         )
-        self._default_usd_path = DEFAULT_CARTER_ROS_USD if self._use_ros_carter else DEFAULT_CARTER_NON_ROS_USD
+        self.imu_topic = self._absolute_topic(imu_topic or f"{topic_prefix}/imu")
+        self._default_usd_path = DEFAULT_CARTER_ROS_USD
 
         resolved_usd = self._select_usd_path(usd_path)
         warn(f"[CarterRobot] Spawning at {self._prim_path} using {resolved_usd}")
@@ -198,13 +163,6 @@ class CarterRobot:
         self._lidar_static_tf_passes_remaining = 0
         self._native_ros_config_callback_name = None
         self._native_ros_config_passes_remaining = 0
-        self._update_callback_name = self._prim_path + "/update"
-        self._app_update_sub = None
-        self._last_world_physics_step_monotonic: Optional[float] = None
-        self._last_drive_step_monotonic: Optional[float] = None
-        self._last_app_update_monotonic: Optional[float] = None
-        self._app_update_fallback_warned = False
-        self._last_drive_step_error: Optional[str] = None
         self._configure_cameras(stage, root_prim, self._enable_cameras)
         if self._enable_cameras and self._remove_front_cameras:
             self._remove_front_camera_prims(stage, root_prim)
@@ -239,110 +197,6 @@ class CarterRobot:
             Gf.Quatd(float(orientation[3]), float(orientation[0]), float(orientation[1]), float(orientation[2])),
         )
 
-        # Now wrap the existing articulation with WheeledRobot (create_robot=False)
-        self._robot = WheeledRobot(
-            prim_path=self._prim_path,
-            name=prefix,
-            wheel_dof_names=NOVA_CARTER_WHEEL_DOF_NAMES,
-            create_robot=False,  # Already loaded above
-        )
-
-        self._enable_local_control = bool(enable_local_control)
-        self._drive_backend = str(drive_backend or DRIVE_BACKEND_WHEELS).strip().lower()
-        if self._drive_backend not in {DRIVE_BACKEND_CMD_VEL, DRIVE_BACKEND_WHEELS, DRIVE_BACKEND_KINEMATIC}:
-            warn(
-                f"[CarterRobot] Unknown drive_backend={drive_backend!r}; "
-                f"falling back to {DRIVE_BACKEND_WHEELS}"
-            )
-            self._drive_backend = DRIVE_BACKEND_WHEELS
-        if self._cmd_vel_direct_control:
-            self._drive_backend = DRIVE_BACKEND_WHEELS
-        if self._use_ros_carter and not self._cmd_vel_direct_control and self._drive_backend == DRIVE_BACKEND_WHEELS:
-            warn(
-                f"[CarterRobot] {self.ros_topic_identifier}: ROS Carter requested with wheel backend; "
-                f"switching to {DRIVE_BACKEND_CMD_VEL} so the native ROS graph owns drivetrain I/O"
-            )
-            self._drive_backend = DRIVE_BACKEND_CMD_VEL
-        if self._enable_local_control and self._drive_backend == DRIVE_BACKEND_CMD_VEL and (rclpy is None or Twist is None):
-            warn("[CarterRobot] ROS Twist publisher unavailable; falling back to direct wheel control")
-            self._drive_backend = DRIVE_BACKEND_WHEELS
-
-            # DifferentialController for velocity commands
-        self._diff_controller = (
-            DifferentialController(
-                name=f"{prefix}_diff_ctrl",
-                wheel_radius=NOVA_CARTER_WHEEL_RADIUS,
-                wheel_base=NOVA_CARTER_WHEEL_BASE,
-                max_linear_speed=max_linear_speed,
-                max_angular_speed=max_angular_speed,
-            )
-            if (self._enable_local_control or self._cmd_vel_direct_control) and self._drive_backend == DRIVE_BACKEND_WHEELS
-            else None
-        )
-        node_suffix = re.sub(r"[^0-9A-Za-z_]", "_", self.ros_topic_identifier)
-        if self._cmd_vel_direct_control:
-            if rclpy is None or Twist is None:
-                warn(
-                    f"[CarterRobot] {self.ros_topic_identifier}: rclpy/Twist unavailable; "
-                    "cannot subscribe to cmd_vel for direct wheel control"
-                )
-                self._cmd_vel_direct_control = False
-            else:
-                try:
-                    self._cmd_vel_node = rclpy.create_node(f"carter_cmd_vel_direct_{node_suffix}")
-                    self._cmd_vel_subscription = self._cmd_vel_node.create_subscription(
-                        Twist,
-                        self._cmd_vel_topic,
-                        self._on_cmd_vel,
-                        10,
-                    )
-                    if self._cmd_vel_disable_native:
-                        self._disable_native_cmd_vel_drive(stage, root_prim)
-                    warn(
-                        f"[CarterRobot] {self.ros_topic_identifier}: direct wheel control subscribes "
-                        f"{self._cmd_vel_topic} (geometry_msgs/Twist); native Carter cmd_vel graph disabled="
-                        f"{self._cmd_vel_disable_native}"
-                    )
-                except Exception as exc:
-                    warn(f"[CarterRobot] {self.ros_topic_identifier}: failed to subscribe to {self._cmd_vel_topic}: {exc}")
-                    self._cmd_vel_direct_control = False
-                    self._cmd_vel_node = None
-                    self._cmd_vel_subscription = None
-                    if self._drive_backend == DRIVE_BACKEND_CMD_VEL:
-                        self._configure_native_cmd_vel_topic(stage, root_prim, self._cmd_vel_topic)
-
-        if (
-            not self._cmd_vel_direct_control
-            and self._enable_local_control
-            and self._drive_backend == DRIVE_BACKEND_CMD_VEL
-        ):
-            self._cmd_vel_node = rclpy.create_node(f"carter_cmd_vel_{node_suffix}")
-            self._cmd_vel_publisher = self._cmd_vel_node.create_publisher(Twist, self._cmd_vel_topic, 10)
-            warn(
-                f"[CarterRobot] {self.ros_topic_identifier}: waypoint drive uses "
-                f"{self._cmd_vel_topic} (geometry_msgs/Twist)"
-            )
-
-        self._target_position: Optional[np.ndarray] = None
-        self._target_speed = 0.0
-        self._max_linear_speed = float(max_linear_speed)
-        self._max_angular_speed = float(max_angular_speed)
-        self._max_linear_accel = float(max_linear_accel)
-        self._max_angular_accel = float(max_angular_accel)
-        self._arrival_tolerance = float(arrival_tolerance)
-        self._heading_tolerance = float(heading_tolerance)
-        self._startup_settle_time_s = max(0.0, float(startup_settle_time_s))
-        self._startup_settle_elapsed_s = 0.0
-        self._initialized = False
-        self._current_linear = 0.0
-        self._current_angular = 0.0
-        self._drive_log_accum = 0.0
-        self._drive_log_period_s = 1.0
-        # External waypoint controller (e.g., SimpleCarterController)
-        self._waypoint_controller = controller
-        if self._waypoint_controller:
-            self._waypoint_controller.initialize(self)
-
         self._register_runtime_callbacks()
 
     def _replace_physics_callback(self, callback_name: str, callback) -> None:
@@ -354,16 +208,15 @@ class CarterRobot:
         self._world.add_physics_callback(callback_name, callback)
 
     def _register_runtime_callbacks(self) -> None:
-        if self._use_ros_carter and not self._cmd_vel_direct_control:
-            self._native_ros_config_passes_remaining = max(self._native_ros_config_passes_remaining, 90)
-            self._native_ros_config_callback_name = self._prim_path + "/configure_native_ros_graph"
-            try:
-                self._replace_physics_callback(
-                    self._native_ros_config_callback_name,
-                    self._native_ros_config_step,
-                )
-            except Exception as exc:
-                warn(f"[CarterRobot] Failed to register Carter ROS graph configure callback: {exc}")
+        self._native_ros_config_passes_remaining = max(self._native_ros_config_passes_remaining, 90)
+        self._native_ros_config_callback_name = self._prim_path + "/configure_native_ros_graph"
+        try:
+            self._replace_physics_callback(
+                self._native_ros_config_callback_name,
+                self._native_ros_config_step,
+            )
+        except Exception as exc:
+            warn(f"[CarterRobot] Failed to register Carter ROS graph configure callback: {exc}")
 
         if self._enable_lidars and self._publish_lidar_static_tf:
             self._lidar_static_tf_passes_remaining = max(self._lidar_static_tf_passes_remaining, 90)
@@ -399,30 +252,16 @@ class CarterRobot:
             except Exception as exc:
                 warn(f"[CarterRobot] Failed to register Carter lidar disable callback: {exc}")
 
-        if self._enable_local_control:
-            try:
-                self._replace_physics_callback(self._update_callback_name, self._physics_step)
-            except Exception as exc:
-                warn(f"[CarterRobot] Failed to register Carter update callback: {exc}")
-            self._register_app_update_fallback()
-        else:
-            try:
-                carb.settings.get_settings().set_bool(
-                    "/exts/isaacsim.ros2.bridge/publish_without_verification",
-                    True,
-                )
-            except Exception:
-                pass
-            warn(
-                "[CarterRobot] Native ROS2 Carter control enabled; "
-                "not registering Auspex waypoint/wheel controller. "
-                "Use /cmd_vel and /chassis/odom from the Carter USD graph."
+        try:
+            carb.settings.get_settings().set_bool(
+                "/exts/isaacsim.ros2.bridge/publish_without_verification",
+                True,
             )
+        except Exception:
+            pass
 
     def refresh_after_reset(self) -> None:
         """Re-register runtime callbacks that Isaac/Pegasus reset can drop."""
-        self._initialized = False
-        self._startup_settle_elapsed_s = 0.0
         self._native_ros_config_passes_remaining = 90
         self._lidar_static_tf_passes_remaining = 90
         self._register_runtime_callbacks()
@@ -455,51 +294,6 @@ class CarterRobot:
         if self._lidar_static_tf_passes_remaining <= 0:
             self._remove_lidar_static_tf_callback()
 
-    def _register_app_update_fallback(self) -> None:
-        if self._app_update_sub is not None:
-            return
-        try:
-            stream = omni.kit.app.get_app().get_update_event_stream()
-            self._app_update_sub = stream.create_subscription_to_pop(self._app_update_step)
-        except Exception as exc:
-            warn(f"[CarterRobot] Failed to register Carter app-update fallback: {exc}")
-
-    def _remove_app_update_fallback(self) -> None:
-        if self._app_update_sub is None:
-            return
-        try:
-            self._app_update_sub.unsubscribe()
-        except Exception:
-            pass
-        self._app_update_sub = None
-
-    def _app_update_step(self, event) -> None:
-        if not self._enable_local_control and not self._cmd_vel_direct_control:
-            return
-
-        if not self._initialized:
-            try:
-                if hasattr(self._world, "is_playing") and not self._world.is_playing():
-                    return
-            except Exception:
-                pass
-
-        now = time.monotonic()
-        if (
-            self._last_drive_step_monotonic is not None
-            and now - self._last_drive_step_monotonic < 0.25
-        ):
-            self._last_app_update_monotonic = now
-            return
-
-        previous = self._last_app_update_monotonic
-        self._last_app_update_monotonic = now
-        dt = 1.0 / 60.0 if previous is None else max(1e-4, min(now - previous, 0.1))
-        if not self._app_update_fallback_warned:
-            warn(f"[CarterRobot] {self.ros_topic_identifier}: using app-update fallback for Carter control")
-            self._app_update_fallback_warned = True
-        self._run_drive_step("app-update", dt)
-
     def _resolve_usd_path(self, usd_path: Optional[str]) -> str:
         usd_path = usd_path or self._default_usd_path
         if usd_path and (
@@ -523,38 +317,16 @@ class CarterRobot:
 
     def _select_usd_path(self, usd_path: Optional[str]) -> str:
         selected = self._resolve_usd_path(usd_path or self._default_usd_path)
-        mode = "ROS" if self._use_ros_carter else "non-ROS"
-        warn(f"[CarterRobot] {self.ros_topic_identifier}: selected {mode} Carter asset")
+        warn(f"[CarterRobot] {self.ros_topic_identifier}: selected ROS Carter asset")
         return selected
-
-    def _infer_use_ros_carter(
-        self,
-        requested: Optional[bool],
-        *,
-        usd_path: Optional[str],
-        enable_local_control: bool,
-        drive_backend: str,
-        cmd_vel_direct_control: bool,
-    ) -> bool:
-        if requested is not None:
-            return bool(requested)
-        usd_text = str(usd_path or "").lower()
-        if "nova_carter_ros" in usd_text or "samples/ros2/robots" in usd_text:
-            return True
-        if "novacarter/nova_carter" in usd_text:
-            return False
-        if cmd_vel_direct_control:
-            return False
-        backend = str(drive_backend or "").strip().lower()
-        return (not bool(enable_local_control)) or backend == DRIVE_BACKEND_CMD_VEL
 
     def _configure_native_ros_graph(self, stage, root_prim) -> None:
         if stage is None or root_prim is None or not root_prim.IsValid():
             return
         if self._ros_namespace:
             self._configure_ros_namespace(stage, root_prim, self._ros_namespace)
-        if not self._cmd_vel_direct_control:
-            self._configure_native_cmd_vel_topic(stage, root_prim, self._cmd_vel_topic)
+        self._configure_native_cmd_vel_topic(stage, root_prim, self._cmd_vel_topic)
+        self._configure_native_sensor_topics(stage, root_prim)
 
     def _configure_ros_namespace(self, stage, root_prim, namespace: str) -> None:
         if stage is None or root_prim is None or not root_prim.IsValid():
@@ -644,44 +416,54 @@ class CarterRobot:
                 summary += f"; +{len(changes) - 6} more"
             warn(f"[CarterRobot] {self.ros_topic_identifier}: configured native cmd_vel topic: {summary}")
 
-    def _disable_native_cmd_vel_drive(self, stage, root_prim, *, log_no_changes: bool = True) -> int:
+    def _configure_native_sensor_topics(self, stage, root_prim) -> None:
         if stage is None or root_prim is None or not root_prim.IsValid():
-            return 0
+            return
         try:
             stage.Load(Sdf.Path(self._prim_path))
         except Exception:
             pass
 
-        disabled_topic = f"/_auspex_disabled/{self.ros_topic_identifier.replace('/', '_')}/cmd_vel"
         changes = []
         for prim in Usd.PrimRange(root_prim):
             topic_attr = prim.GetAttribute("inputs:topicName")
             if not topic_attr or not topic_attr.IsValid():
                 continue
             old_topic = topic_attr.Get()
-            base_topic = str(old_topic or "").strip().strip("/")
-            if not base_topic.endswith("cmd_vel"):
+            target_topic = None
+            label = None
+            if self.lidar_points_topic and self._is_lidar_pointcloud_topic_prim(prim, old_topic):
+                target_topic = self.lidar_points_topic
+                label = "lidar pointcloud"
+            elif self.imu_topic and self._is_imu_topic_prim(prim, old_topic):
+                target_topic = self.imu_topic
+                label = "imu"
+            if not target_topic:
                 continue
+
             try:
-                topic_attr.Set(disabled_topic)
-                if old_topic != disabled_topic:
-                    changes.append(f"{prim.GetPath()}:topicName {old_topic!r}->{disabled_topic!r}")
+                topic_changed = old_topic != target_topic
+                if topic_changed:
+                    topic_attr.Set(target_topic)
+                ns_attr = prim.GetAttribute("inputs:nodeNamespace")
+                old_namespace = None
+                if ns_attr and ns_attr.IsValid():
+                    old_namespace = ns_attr.Get()
+                    if old_namespace not in ("", None):
+                        ns_attr.Set("")
+                if topic_changed or old_namespace not in ("", None):
+                    changes.append(
+                        f"{prim.GetPath()}:{label} topicName {old_topic!r}->{target_topic!r}, "
+                        f"nodeNamespace {old_namespace!r}->''"
+                    )
             except Exception as exc:
-                warn(f"[CarterRobot] Failed to disable native cmd_vel attr {topic_attr.GetPath()}: {exc}")
+                warn(f"[CarterRobot] Failed to set native Carter {label} topic {target_topic!r}: {exc}")
 
         if changes:
             summary = "; ".join(changes[:8])
             if len(changes) > 8:
                 summary += f"; +{len(changes) - 8} more"
-            warn(
-                f"[CarterRobot] {self.ros_topic_identifier}: disabled native Carter cmd_vel graph: "
-                f"{summary}"
-            )
-        elif log_no_changes:
-            warn(
-                f"[CarterRobot] {self.ros_topic_identifier}: no native Carter cmd_vel graph topic attrs found to disable"
-            )
-        return len(changes)
+            warn(f"[CarterRobot] {self.ros_topic_identifier}: configured native sensor topics: {summary}")
 
     def _configure_lidar(self, stage, root_prim, far_range_m: float, full_scan: bool) -> None:
         if stage is None or root_prim is None or not root_prim.IsValid():
@@ -1036,14 +818,6 @@ class CarterRobot:
         except Exception as exc:
             warn(f"[CarterRobot] {self.ros_topic_identifier}: failed to publish lidar static TF: {exc}")
 
-    def _remove_update_callback(self) -> None:
-        if not self._update_callback_name:
-            return
-        try:
-            self._world.remove_physics_callback(self._update_callback_name)
-        except Exception:
-            pass
-
     def _disable_camera_execution(self, prim) -> list[str]:
         changes = []
         for attr_name in CAMERA_ENABLE_ATTRS:
@@ -1358,6 +1132,35 @@ class CarterRobot:
             return None
         return f"{prim.GetPath()}:fullScan {old_value}->{bool(full_scan)}"
 
+    @staticmethod
+    def _absolute_topic(value: Optional[str]) -> str:
+        text = str(value or "").strip()
+        if not text:
+            return ""
+        return text if text.startswith("/") else "/" + text.strip("/")
+
+    def _is_lidar_pointcloud_topic_prim(self, prim, topic_name) -> bool:
+        topic = str(topic_name or "").strip().strip("/").lower()
+        path_text = str(prim.GetPath()).lower()
+        node_type = str(self._attr_value(prim, "node:type", "") or "").lower()
+        combined = f"{topic} {path_text} {node_type}"
+        if topic.endswith("front_3d_lidar/lidar_points") or topic.endswith("lidar_points"):
+            return True
+        if topic.endswith("scan/point_cloud") and ("lidar" in combined or "rtxlidarhelper" in node_type):
+            return True
+        return "rtxlidarhelper" in node_type and any(token in topic for token in ("point", "lidar", "scan"))
+
+    def _is_imu_topic_prim(self, prim, topic_name) -> bool:
+        topic = str(topic_name or "").strip().strip("/").lower()
+        path_text = str(prim.GetPath()).lower()
+        node_type = str(self._attr_value(prim, "node:type", "") or "").lower()
+        combined = f"{topic} {path_text} {node_type}"
+        if topic.endswith("chassis/imu"):
+            return True
+        if topic.endswith("/imu") or topic == "imu":
+            return "imu" in combined
+        return False
+
     @classmethod
     def _namespace_topic_name(cls, topic_name, namespace: str):
         if topic_name is None:
@@ -1445,58 +1248,11 @@ class CarterRobot:
             return str(value)
         return f"{parsed:.3f}".rstrip("0").rstrip(".")
 
-    def get_position(self) -> np.ndarray:
-        """Get current world position [x, y, z]."""
-        pos, _ = self._robot.get_world_pose()
-        return np.array(pos, dtype=float)
-
-    def get_yaw(self) -> float:
-        """Get current heading in radians."""
-        _, quat_wxyz = self._robot.get_world_pose()
-        # Convert [w, x, y, z] to scipy [x, y, z, w]
-        quat_xyzw = [quat_wxyz[1], quat_wxyz[2], quat_wxyz[3], quat_wxyz[0]]
-        rot = Rotation.from_quat(quat_xyzw)
-        return rot.as_euler("zyx")[0]
-
-    def set_target_position(self, position: Sequence[float], speed: float = 1.0) -> None:
-        """Set a target position to navigate to."""
-        self._target_position = np.array(position, dtype=float)
-        self._target_speed = min(float(speed), self._max_linear_speed)
-
-    def clear_target_position(self, *, stop: bool = True) -> None:
-        """Clear waypoint ownership of the drivetrain.
-
-        For cmd_vel mode this publishes one zero Twist only when we were actively
-        commanding motion, then stays quiet so manual cmd_vel can drive the robot.
-        """
-        was_active = self._target_position is not None or abs(self._current_linear) > 1e-4 or abs(self._current_angular) > 1e-4
-        self._target_position = None
-        self._target_speed = 0.0
-        if stop and was_active:
-            self._apply_velocity(0.0, 0.0, 0.0)
-
     def shutdown(self) -> None:
-        self.clear_target_position(stop=True)
-        self._remove_app_update_fallback()
-        self._remove_update_callback()
         self._remove_front_camera_disable_callback()
         self._remove_camera_disable_callback()
         self._remove_lidar_disable_callback()
         self._remove_lidar_static_tf_callback()
-        if self._waypoint_controller is not None:
-            try:
-                self._waypoint_controller.shutdown()
-            except Exception:
-                pass
-            self._waypoint_controller = None
-        if self._cmd_vel_node is not None:
-            try:
-                self._cmd_vel_node.destroy_node()
-            except Exception:
-                pass
-            self._cmd_vel_node = None
-            self._cmd_vel_publisher = None
-            self._cmd_vel_subscription = None
         if self._lidar_static_tf_node is not None:
             try:
                 self._lidar_static_tf_node.destroy_node()
@@ -1504,289 +1260,3 @@ class CarterRobot:
                 pass
             self._lidar_static_tf_node = None
             self._lidar_static_tf_publisher = None
-
-    def _on_cmd_vel(self, msg) -> None:
-        self._last_cmd_vel = np.array([float(msg.linear.x), float(msg.angular.z)], dtype=float)
-        self._last_cmd_vel_monotonic = time.monotonic()
-
-    def _spin_cmd_vel_subscription(self) -> None:
-        if not self._cmd_vel_direct_control or self._cmd_vel_node is None or rclpy is None:
-            return
-        try:
-            rclpy.spin_once(self._cmd_vel_node, timeout_sec=0.0)
-        except Exception as exc:
-            warn(f"[CarterRobot] {self.ros_topic_identifier}: cmd_vel spin failed: {exc}")
-            self._cmd_vel_direct_control = False
-
-    def _direct_cmd_vel_command(self) -> tuple[float, float, Optional[float]]:
-        if self._last_cmd_vel_monotonic is None:
-            return 0.0, 0.0, None
-        age = time.monotonic() - self._last_cmd_vel_monotonic
-        if self._cmd_vel_timeout_s > 0.0 and age > self._cmd_vel_timeout_s:
-            return 0.0, 0.0, age
-        return float(self._last_cmd_vel[0]), float(self._last_cmd_vel[1]), age
-
-    def _physics_step(self, dt: float) -> None:
-        self._last_world_physics_step_monotonic = time.monotonic()
-        self._run_drive_step("physics", dt)
-
-    def _run_drive_step(self, source: str, dt: float) -> None:
-        try:
-            self._drive_step(dt)
-            self._last_drive_step_monotonic = time.monotonic()
-            self._last_drive_step_error = None
-        except Exception as exc:
-            message = f"{source}: {type(exc).__name__}: {exc}"
-            if message != self._last_drive_step_error:
-                warn(f"[CarterRobot] {self.ros_topic_identifier}: drive step failed: {message}")
-                self._last_drive_step_error = message
-
-    def _drive_step(self, dt: float) -> None:
-        """Called each physics step to drive toward target."""
-        if not self._enable_local_control and not self._cmd_vel_direct_control:
-            return
-        #pass
-        #Initialize robot articulation on first step
-        if not self._initialized:
-            self._robot.initialize()
-            self._robot.post_reset()
-            self._initialized = True
-            return
-
-        if self._cmd_vel_direct_control:
-            self._spin_cmd_vel_subscription()
-            if self._startup_settle_elapsed_s < self._startup_settle_time_s:
-                self._startup_settle_elapsed_s += max(0.0, float(dt))
-                applied = self._apply_velocity(0.0, 0.0, dt)
-                self._log_cmd_vel_direct(0.0, 0.0, None, applied, dt, settling=True)
-                return
-            linear, angular, age = self._direct_cmd_vel_command()
-            applied = self._apply_velocity(linear, angular, dt)
-            self._log_cmd_vel_direct(linear, angular, age, applied, dt, settling=False)
-            return
-
-        if not self._enable_local_control:
-            return
-
-        # Let external waypoint controller update target
-        if self._waypoint_controller:
-            self._waypoint_controller.update(dt)
-
-        # Give the articulation a short window to settle on the terrain before
-        # applying any drive command. Carter_1 often has an immediate target while
-        # Carter_2 stays idle, which made them diverge right after spawn.
-        if self._startup_settle_elapsed_s < self._startup_settle_time_s:
-            self._startup_settle_elapsed_s += max(0.0, float(dt))
-            if self._target_position is not None:
-                self._apply_velocity(0.0, 0.0, dt)
-            return
-
-        # No target = stop
-        if self._target_position is None:
-            if self._drive_backend == DRIVE_BACKEND_WHEELS:
-                self._apply_velocity(0.0, 0.0, dt)
-            return
-
-        current_pos = self.get_position()
-        current_yaw = self.get_yaw()
-
-        delta = self._target_position - current_pos
-        delta[2] = 0.0  # Ignore Z
-        dist = float(np.linalg.norm(delta[:2]))
-
-        # Arrived?
-        if dist < self._arrival_tolerance:
-            self.clear_target_position(stop=True)
-            return
-
-        # Compute desired heading
-        desired_yaw = math.atan2(delta[1], delta[0])
-        yaw_error = self._normalize_angle(desired_yaw - current_yaw)
-
-        if self._drive_backend == DRIVE_BACKEND_KINEMATIC:
-            applied = self._apply_kinematic_target_step(current_pos, current_yaw, delta, dist, dt)
-            self._log_drive(
-                current_pos,
-                dist,
-                desired_yaw,
-                current_yaw,
-                yaw_error,
-                float(applied[0]) if applied is not None else 0.0,
-                float(applied[1]) if applied is not None else 0.0,
-                applied,
-                dt,
-            )
-            return
-
-        # Proportional angular velocity
-        angular_vel = np.clip(yaw_error * 2.0, -self._max_angular_speed, self._max_angular_speed)
-
-        # Reduce forward speed if not aligned
-        if abs(yaw_error) > self._heading_tolerance:
-            linear_vel = 0.0
-        else:
-            linear_vel = self._target_speed * max(0.0, math.cos(yaw_error))
-
-        # Reduce angular speed when moving faster to prevent tipping
-        speed_ratio = min(1.0, abs(linear_vel) / max(self._max_linear_speed, 1e-6))
-        angular_limit = self._max_angular_speed * (1.0 - 0.7 * speed_ratio)
-        angular_vel = np.clip(angular_vel, -angular_limit, angular_limit)
-
-        applied = self._apply_velocity(linear_vel, angular_vel, dt)
-        self._log_drive(current_pos, dist, desired_yaw, current_yaw, yaw_error, linear_vel, angular_vel, applied, dt)
-
-    def _apply_velocity(self, linear: float, angular: float, dt: float) -> None:
-        """Send velocity command to wheels via DifferentialController with slew limiting."""
-        if dt > 0.0:
-            max_dv = self._max_linear_accel * dt
-            max_dw = self._max_angular_accel * dt
-            self._current_linear += float(np.clip(linear - self._current_linear, -max_dv, max_dv))
-            self._current_angular += float(np.clip(angular - self._current_angular, -max_dw, max_dw))
-        else:
-            self._current_linear = float(linear)
-            self._current_angular = float(angular)
-        if self._drive_backend == DRIVE_BACKEND_CMD_VEL:
-            self._publish_cmd_vel(self._current_linear, self._current_angular)
-            return np.array([self._current_linear, self._current_angular], dtype=float)
-        if self._drive_backend == DRIVE_BACKEND_KINEMATIC:
-            self._apply_kinematic_velocity(dt)
-            return np.array([self._current_linear, self._current_angular], dtype=float)
-        if self._diff_controller is None:
-            return None
-        action = self._diff_controller.forward(np.array([self._current_linear, self._current_angular]))
-        self._robot.apply_wheel_actions(action)
-        return action.joint_velocities
-
-    def _apply_kinematic_velocity(self, dt: float) -> None:
-        if dt <= 0.0:
-            return
-        current_pos = self.get_position()
-        current_yaw = self.get_yaw()
-        next_yaw = self._normalize_angle(current_yaw + self._current_angular * dt)
-        next_pos = np.array(current_pos, dtype=float)
-        next_pos[0] += self._current_linear * math.cos(next_yaw) * dt
-        next_pos[1] += self._current_linear * math.sin(next_yaw) * dt
-        quat_xyzw = Rotation.from_euler("z", next_yaw, degrees=False).as_quat()
-        self._robot.set_world_pose(
-            position=next_pos,
-            orientation=np.array(
-                [quat_xyzw[3], quat_xyzw[0], quat_xyzw[1], quat_xyzw[2]],
-                dtype=float,
-            ),
-        )
-
-    def _apply_kinematic_target_step(
-        self,
-        current_pos: np.ndarray,
-        current_yaw: float,
-        delta: np.ndarray,
-        dist: float,
-        dt: float,
-    ) -> np.ndarray:
-        if dt <= 0.0 or dist <= 1e-9:
-            self._apply_velocity(0.0, 0.0, 0.0)
-            return np.array([0.0, 0.0], dtype=float)
-
-        desired_yaw = math.atan2(float(delta[1]), float(delta[0]))
-        yaw_error = self._normalize_angle(desired_yaw - current_yaw)
-        angular_cmd = float(np.clip(yaw_error * 4.0, -self._max_angular_speed, self._max_angular_speed))
-        step = min(max(0.0, self._target_speed) * dt, dist)
-        direction = delta[:2] / max(dist, 1e-9)
-        next_pos = np.array(current_pos, dtype=float)
-        next_pos[0] += float(direction[0]) * step
-        next_pos[1] += float(direction[1]) * step
-        if len(self._target_position) >= 3 and math.isfinite(float(self._target_position[2])):
-            next_pos[2] = float(self._target_position[2])
-
-        max_yaw_step = self._max_angular_speed * dt
-        yaw_step = float(np.clip(yaw_error, -max_yaw_step, max_yaw_step))
-        next_yaw = self._normalize_angle(current_yaw + yaw_step)
-        quat_xyzw = Rotation.from_euler("z", next_yaw, degrees=False).as_quat()
-        self._robot.set_world_pose(
-            position=next_pos,
-            orientation=np.array(
-                [quat_xyzw[3], quat_xyzw[0], quat_xyzw[1], quat_xyzw[2]],
-                dtype=float,
-            ),
-        )
-        self._current_linear = step / dt
-        self._current_angular = angular_cmd
-        self._zero_articulation_velocities()
-        return np.array([self._current_linear, self._current_angular], dtype=float)
-
-    def _zero_articulation_velocities(self) -> None:
-        for method_name, value in (
-            ("set_linear_velocity", np.zeros(3, dtype=float)),
-            ("set_angular_velocity", np.zeros(3, dtype=float)),
-        ):
-            method = getattr(self._robot, method_name, None)
-            if method is None:
-                continue
-            try:
-                method(value)
-            except Exception:
-                pass
-
-    def _publish_cmd_vel(self, linear: float, angular: float) -> None:
-        if self._cmd_vel_publisher is None or Twist is None:
-            return
-        msg = Twist()
-        msg.linear.x = float(linear)
-        msg.angular.z = float(angular)
-        self._cmd_vel_publisher.publish(msg)
-
-    def _log_drive(
-        self,
-        current_pos: np.ndarray,
-        dist: float,
-        desired_yaw: float,
-        current_yaw: float,
-        yaw_error: float,
-        linear_vel: float,
-        angular_vel: float,
-        applied,
-        dt: float,
-    ) -> None:
-        self._drive_log_accum += max(0.0, float(dt))
-        if self._drive_log_accum < self._drive_log_period_s:
-            return
-        self._drive_log_accum = 0.0
-        if applied is None:
-            applied_text = "none"
-        elif self._drive_backend == DRIVE_BACKEND_CMD_VEL:
-            applied_text = f"twist=({float(applied[0]):.2f}, {float(applied[1]):.2f}) topic={self._cmd_vel_topic}"
-        else:
-            applied_text = f"wheel_vel=({float(applied[0]):.2f}, {float(applied[1]):.2f})"
-        warn(
-            f"[CarterRobot] {self.ros_topic_identifier}: drive "
-            f"dist={dist:.2f} pos=({current_pos[0]:.2f}, {current_pos[1]:.2f}) "
-            f"yaw={current_yaw:.2f} desired_yaw={desired_yaw:.2f} yaw_error={yaw_error:.2f} "
-            f"cmd=({linear_vel:.2f}, {angular_vel:.2f}) "
-            f"slewed=({self._current_linear:.2f}, {self._current_angular:.2f}) "
-            f"backend={self._drive_backend} {applied_text}"
-        )
-
-    def _log_cmd_vel_direct(self, linear: float, angular: float, age: Optional[float], applied, dt: float, *, settling: bool) -> None:
-        self._drive_log_accum += max(0.0, float(dt))
-        if self._drive_log_accum < self._drive_log_period_s:
-            return
-        self._drive_log_accum = 0.0
-        if applied is None:
-            applied_text = "wheel_vel=none"
-        else:
-            applied_text = f"wheel_vel=({float(applied[0]):.2f}, {float(applied[1]):.2f})"
-        age_text = "none" if age is None else f"{age:.2f}s"
-        state = "settling" if settling else "active"
-        warn(
-            f"[CarterRobot] {self.ros_topic_identifier}: direct cmd_vel drive {state} "
-            f"topic={self._cmd_vel_topic} age={age_text} cmd=({linear:.2f}, {angular:.2f}) "
-            f"slewed=({self._current_linear:.2f}, {self._current_angular:.2f}) {applied_text}"
-        )
-
-    @staticmethod
-    def _normalize_angle(angle: float) -> float:
-        while angle > math.pi:
-            angle -= 2 * math.pi
-        while angle < -math.pi:
-            angle += 2 * math.pi
-        return angle

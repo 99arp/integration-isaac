@@ -8,12 +8,13 @@
   lat: 47.836262,
   lon: 11.614310,
 
-  // Square area-of-interest edge length in metres.
+  // Square area-of-interest edge length in metres. Mirrors the active Webots
+  // export size (.meshes terrain span) for the static integration scene.
   aoi_size_m: 250,
 
-  // Treat [0, 0, 0] as the terrain centre instead of a corner. This keeps the
-  // local ROS/KNOW frame centred on the Isaac scene.
-  terrain_origin_is_center: true,
+  // Webots mission coordinates use [0, 0, 0] at the area corner. Keep Isaac
+  // terrain and ROS/KNOW data in that same corner-origin frame.
+  terrain_origin_is_center: false,
 
   // false means positions below are local [x, y, z] metres. true makes fallback
   // lat/lon/alt positions active for props that do not define init_pos.
@@ -31,22 +32,16 @@
 
   // Terrain source. false uses flat/generated terrain; true enables heightmap
   // terrain in terrain.libsonnet.
-  use_heightmap: false,
+  use_heightmap: true,
 
   // Drone RGB camera rate and resolution for all generated drone cameras.
   camera_fps: 1,
   camera_width: 400,
   camera_height: 300,
 
-  // Carter asset and ROS control mode. null uses the extension default USD;
-  // "ros" leaves movement to external ROS/Nav2, while "waypoint" lets the
-  // extension's SimpleCarterController publish cmd_vel internally.
+  // Carter asset. null uses the extension default ROS2 Carter USD; movement
+  // is owned by external ROS/Nav2.
   carter_usd_path: null,
-  carter_use_ros_carter: true,
-  carter_control_mode: "ros",
-  carter_drive_backend: "cmd_vel",
-  carter_cmd_vel_timeout_s: 0.5,
-  carter_disable_native_cmd_vel: false,
 
   // Carter sensors. Cameras stay disabled for the current integration path;
   // lidar remains enabled for ROS consumers.
@@ -54,7 +49,7 @@
   carter_enable_cameras: false,
   carter_enable_lidars: true,
   carter_lidar_far_range_m: 12.5,
-  carter_lidar_full_scan: false,
+  carter_lidar_full_scan: true,
   carter_publish_lidar_static_tf: true,
   carter_lidar_frame_id: "front_3d_lidar",
   carter_lidar_parent_frame_id: "base_link",
@@ -74,11 +69,11 @@
 
   // Conservative forest density: visible canopy with hard instance caps and no
   // grass/shrubs, keeping the UAV/Carter launch and navigation area clear.
-  canopy_density_per_m2: 0.001,
-  canopy_max_instances: 60,
+  canopy_density_per_m2: 0.01,
+  canopy_max_instances: 300,
   forest_canopy_collision_enabled: false,
-  grass_max_instances: 0,
-  shrubs_max_instances: 0,
+  grass_max_instances: 20,
+  shrubs_max_instances: 200,
   forest_spawn_clearings_enabled: true,
   forest_spawn_clearance_radius_m: 5.0,
   forest_glade_grass_ring_width_m: 0.0,
@@ -90,8 +85,8 @@
   // "disabled" never launches AERO. "manual" leaves launch to an external
   // operator/script. "auto_spawn" tries once when a drone spawns. "auto_retry"
   // keeps retrying if the Docker container is not ready at spawn time.
-  aero_launch_mode: "disabled",
-  world_manager_aero_enabled: false,
+  aero_launch_mode: "auto_retry",
+  world_manager_aero_enabled: true,
   scene_cache_enabled: false,
 
   // true checks that the VASA/AERO Docker container is running before launch.
@@ -111,17 +106,17 @@
 
   // Explicit local spawn positions in metres. Drone clearance is intentionally
   // small but nonzero to avoid initial physics contact with the terrain.
-  drone_positions: [[0.0, 0.0, 0.0]],
+  drone_positions: [[3.0, 3.0, 0.0]],
   drone_min_clearance_m: 0.5,
-  drone_publish_pose_ros: false,
-  carter_positions: [[20.0, 0.0, 0.0]],
+  drone_publish_pose_ros: true,
+  carter_positions: [[3.0, 5.0, 0.0]],
 
   // Static trap/objective prop positions. The ROS objective manager mirrors
   // these into AUSPEX-KNOW as fixed area_objectives.
   object_positions: {
-    bear_trap_1: [-20.5, -7.5, 0.0],
-    bear_trap_2: [50.0, 25, 0.0],
-    bear_trap_3: [30, 50, 0.0],
+    bear_trap_1: [20.5, 7.5, 0.0],
+    bear_trap_2: [50.0, 25.0, 0.0],
+    bear_trap_3: [30.0, 50.0, 0.0],
   },
 
   // false avoids publishing prop pose topics; KNOW/static objective state is
@@ -144,5 +139,5 @@
 
   // Static prop toggles.
   static_animals_enabled: false,
-  static_objects_enabled: false,
+  static_objects_enabled: true,
 }

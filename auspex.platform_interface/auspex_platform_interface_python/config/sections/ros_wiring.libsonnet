@@ -14,6 +14,8 @@ function(settings, droneConfigRaw, peopleRaw, cartersRaw)
     is_flying: topic(ns, "is_flying"),
     cmd_vel: topic(ns, "cmd_vel"),
     front_camera_image_raw: topic(ns, "front_camera/image_raw"),
+    lidar_points: topic(ns, "scan/point_cloud"),
+    imu: topic(ns, "imu"),
   };
 
   local front_camera(agent, ns, i) = {
@@ -29,8 +31,6 @@ function(settings, droneConfigRaw, peopleRaw, cartersRaw)
       fov: 90,
       resolution: [settings.drone_camera_width, settings.drone_camera_height],
       publish_rate: settings.drone_camera_fps,
-      publisher: settings.default_publish_mode,
-      zmq_port: settings.base_port + (i - 1) * 3 + 1,
       ros2_topic: topics.front_camera_image_raw,
       name: agent + "_frontCamera",
     },
@@ -48,8 +48,6 @@ function(settings, droneConfigRaw, peopleRaw, cartersRaw)
         odom_topic: topics.odom,
         is_flying_topic: topics.is_flying,
         sensors: {
-          publish_mode: settings.default_publish_mode,
-          zmq_base_port: settings.base_port,
           cameras: [front_camera(agent, ns, i)],
         },
       }
@@ -76,6 +74,8 @@ function(settings, droneConfigRaw, peopleRaw, cartersRaw)
         ros_namespace: ns,
         ros_topic_identifier: ns,
         cmd_vel_topic: topics.cmd_vel,
+        lidar_points_topic: topics.lidar_points,
+        imu_topic: topics.imu,
         pose_topic: topics.pose,
         odom_topic: topics.odom,
         odometry_topic: topics.odometry,

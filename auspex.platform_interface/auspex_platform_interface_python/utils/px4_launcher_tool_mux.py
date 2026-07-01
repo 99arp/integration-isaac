@@ -12,7 +12,6 @@ from typing import Optional
 import omni.kit.async_engine  # schedules coroutines on Kit's main loop :contentReference[oaicite:3]{index=3}
 
 from pegasus.simulator.logic.backends.tools.px4_launch_tool import PX4LaunchTool
-from .log_publisher import LogPublisher
 
 
 class PX4LaunchToolMuxed(PX4LaunchTool):
@@ -22,7 +21,6 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
         *,
         vehicle_id: int,
         px4_model: str,
-        log_publisher: Optional[LogPublisher],
         stream: str,
     ):
         # IMPORTANT: PX4LaunchTool uses os.environ directly; don’t share that across drones.
@@ -36,7 +34,6 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
         self.environment = os.environ.copy()
         self.environment["PX4_SIM_MODEL"] = px4_model
 
-        self._publisher = log_publisher
         self._stream = stream
         self._reader_task: Optional[asyncio.Task] = None
 
@@ -62,14 +59,7 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
             start_new_session=True,
         )
 
-        if self._publisher is not None:
-            self._publisher.write(
-                self._stream,
-                f"[px4] started (vehicle_id={self.vehicle_id})",
-                level="INFO",
-                source="px4",
-                vehicle_id=self.vehicle_id,
-            )           
+        print(f"[px4:{self._stream}] started (vehicle_id={self.vehicle_id})")
 
         async def pump():
             assert self.px4_process is not None
@@ -78,14 +68,7 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
                 line = await self.px4_process.stdout.readline()
                 if not line:
                     break
-                if self._publisher is not None:
-                    self._publisher.write(
-                        self._stream,
-                        line.decode("utf-8", "replace").rstrip("\n"),
-                        level="INFO",
-                        source="px4",
-                        vehicle_id=self.vehicle_id,
-                    )
+                print(f"[px4:{self._stream}] {line.decode('utf-8', 'replace').rstrip()}")
 
         self._reader_task = asyncio.create_task(pump())
 
@@ -129,14 +112,7 @@ class PX4LaunchToolMuxed(PX4LaunchTool):
         if not pids:
             return
 
-        if self._publisher is not None:
-            self._publisher.write(
-                self._stream,
-                f"[px4] stopping PX4 process(es): {pids}",
-                level="WARN",
-                source="px4",
-                vehicle_id=self.vehicle_id,
-            )
+        print(f"[px4:{self._stream}] stopping PX4 process(es): {pids}")
 
         try:
             subprocess.run(

@@ -70,7 +70,6 @@ function(settings, placement)
     + drone_pose(i)
     + {
       spawn_in_glade: settings.drone_spawn_in_glade,
-      px4_log_zmq_port: settings.base_log_port + i,
       px4_mavlink_backend: {
         vehicle_id: settings.uav_vehicle_id_base + i - 1,
         px4_autolaunch: settings.px4_autolaunch,
