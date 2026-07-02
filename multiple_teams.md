@@ -1,14 +1,10 @@
-# IsaacSim extension team configuration
+# IsaacSim Extension Team Setup
 
-This note only covers the IsaacSim extension side. ROS launch fan-out, AMPLE,
-team JSONs, and oracle checkpoints live in the integration workspace.
 
-The extension agent configuration is the `teams` list schema.
+The extension has a simple job: read the `teams` list, spawn the requested UAVs
+and Carters, and put every ROS topic under the right team namespace.
 
-## What the extension must generate
-
-For each configured team, the extension must spawn one independent UAV/Carter
-pair and publish its ROS topics under that team's namespace:
+For two ranger teams that means the extension should produce topics like:
 
 ```text
 /ranger_0/mini1/...
@@ -17,13 +13,11 @@ pair and publish its ROS topics under that team's namespace:
 /ranger_1/irobot2/...
 ```
 
-The important part is not `num_drones` alone. Each generated drone and Carter
-must carry the correct team namespace, because the ROS-side stack and AMPLE
-address robots as `/<team>/<agent>/...`.
+The ROS side talks to robots as `/<team>/<agent>/...`.
 
-## Config profile
+## Profile Shape
 
-The active profile should describe teams explicitly:
+The active profile should describe teams directly:
 
 ```jsonnet
 teams: [
@@ -44,57 +38,78 @@ teams: [
 ],
 ```
 
-Top-level agent namespace, name, and position fields should not exist outside
-`teams`. Those values come from each team entry.
+Keep agent names, team names, and spawn positions inside the team entries. The
+rest of the config should derive from this list.
 
-## Settings flattening
+## Settings
 
-`sections/settings.libsonnet` should flatten the team list into the existing
-generated object lists:
+`sections/settings.libsonnet` should flatten the `teams` list into the lists the
+rest of the config already consumes:
 
-- `num_drones`: total number of UAV agents across all teams.
-- `num_carters`: total number of Carter agents across all teams.
-- `drone_agent_names`: flattened UAV agent names.
-- `carter_agent_names`: flattened Carter agent names.
-- `drone_team_names`: team name for each flattened UAV.
-- `carter_team_names`: team name for each flattened Carter.
-- `drone_positions`: flattened UAV spawn positions.
-- `carter_positions`: flattened Carter spawn positions.
+- `num_drones`
+- `num_carters`
+- `drone_agent_names`
+- `carter_agent_names`
+- `drone_team_names`
+- `carter_team_names`
+- `drone_positions`
+- `carter_positions`
 
-This gives the rest of the config pipeline one list-based representation while
-still preserving which team owns each agent.
+That keeps the downstream code list-based while still preserving team ownership
+for every generated object.
 
-## Drone generation
+## Drones and AERO
 
-`sections/drones.libsonnet` must use the per-drone team name for AERO platform
-IDs:
+Each drone needs an AERO platform ID made from its team and agent name:
 
 ```jsonnet
 aero_platform_id: team + "_" + agent
 ```
 
-For the two-team case this gives:
+For this setup that gives:
 
 ```text
 ranger_0_mini1
 ranger_1_mini1
 ```
 
-PX4 vehicle IDs must remain unique. The existing pattern is fine:
+PX4 vehicle IDs also need to stay unique. The current pattern:
 
 ```jsonnet
 vehicle_id: settings.uav_vehicle_id_base + i - 1
 ```
 
-With `uav_vehicle_id_base: 1`, two configured teams get UAV vehicle IDs `1` and
-`2`.
+With `uav_vehicle_id_base: 1`, the two UAVs get vehicle IDs `1` and `2`.
 
-## ROS wiring
+AERO follows the drone. If the extension spawns two UAVs, the world manager
+should launch two AERO instances, each tied to its own platform ID and PX4
+vehicle ID.
 
-`sections/ros_wiring.libsonnet` must build namespaces from the per-agent team
-name in `settings.drone_team_names` and `settings.carter_team_names`.
 
-Required generated UAV topics include:
+
+The world manager uses the platform ID when launching AUSPEX-AERO, so the AERO
+actions should be:
+
+```text
+/ranger_0_mini1/fm/takeoff
+/ranger_0_mini1/fm/fly_3d
+
+/ranger_1_mini1/fm/takeoff
+/ranger_1_mini1/fm/fly_3d
+```
+
+The team-facing UAV API is under the team namespace, for example
+`/ranger_0/mini1/takeoff` and `/ranger_0/mini1/navigate_to_pose`. The ROS-side
+`auspex_aero_bridge` maps those calls to `/ranger_0_mini1/fm/...`.
+
+
+
+## ROS Wiring
+
+`sections/ros_wiring.libsonnet` should build namespaces from
+`settings.drone_team_names` and `settings.carter_team_names`.
+
+The drone topics should look like:
 
 ```text
 /ranger_0/mini1/pose
@@ -110,55 +125,25 @@ Required generated UAV topics include:
 /ranger_1/mini1/front_camera/image_raw
 ```
 
-Required Carter identifiers include:
+The Carter identifiers should be:
 
 ```text
 ranger_0/irobot2
 ranger_1/irobot2
 ```
 
-Those identifiers must be applied to the spawned ROS2 Carter USD so Isaac
-publishes and consumes native Carter topics under the correct namespace.
 
-## Carter behavior
+## Carter
 
-Do not add a heavy adapter in the extension. The extension should keep using the
-native ROS2 Carter USD behavior:
 
-- spawn each Carter in the correct position;
-- set the per-team ROS namespace/identifier;
-- keep the native Carter odom/cmd_vel/lidar topics intact;
-- publish the lidar static TF only when configured by the team profile.
+- spawn each Carter at its configured position;
+- set the team-qualified ROS identifier;
+- keep native Carter odom, cmd_vel, and lidar topics intact;
+- publish the lidar static TF only when the profile asks for it.
 
-The ROS-side Carter/Nav2 bridge remains outside the extension.
+The Carter/Nav2 adapter lives on the ROS side.
 
 ## Clock
 
-Do not reintroduce a custom Python ROS clock publisher for this. The
-extension-side requirement is only that all generated ROS publishers use
-simulation time consistently with IsaacSim clock ownership.
-
-## Validation
-
-Render the Jsonnet config without writing `config.json`:
-
-```bash
-jsonnet auspex.platform_interface/auspex_platform_interface_python/config/config.jsonnet >/tmp/two_team_config.json
-```
-
-Check these values in the rendered output:
-
-- two entries under `objects.drones`;
-- two entries under `objects.carters`;
-- `ranger_0/mini1` and `ranger_1/mini1` ROS identifiers;
-- `ranger_0/irobot2` and `ranger_1/irobot2` Carter identifiers;
-- AERO platform IDs `ranger_0_mini1` and `ranger_1_mini1`;
-- PX4 vehicle IDs `1` and `2`;
-- no generated `config/config.json` changes committed.
-
-The extension implementation touches:
-
-- `config/profiles/integration_config.libsonnet`
-- `config/sections/settings.libsonnet`
-- `config/sections/drones.libsonnet`
-- `config/sections/ros_wiring.libsonnet`
+Make sure generated ROS publishers use
+simulation time consistently.
