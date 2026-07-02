@@ -47,7 +47,8 @@ function(integration_config)
 
     performance_monitor_enabled: optional("performance_monitor_enabled", true),
     performance_monitor_log_period_s: optional("performance_monitor_log_period_s", 5.0),
-    ros_clock_publisher_enabled: optional("ros_clock_publisher_enabled", true),
+    ros_clock_enabled: optional("ros_clock_enabled", true),
+    ros_clock_reset_on_stop: optional("ros_clock_reset_on_stop", false),
     world_manager_enabled: optional("world_manager_enabled", true),
     world_manager_aero_enabled: optional("world_manager_aero_enabled", true),
     spawn_on_play: optional("spawn_on_play", false),

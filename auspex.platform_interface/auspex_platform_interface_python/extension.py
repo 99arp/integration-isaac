@@ -23,7 +23,7 @@ from .config import ConfigLoader
 from .spawner import Spawner
 from .ui import UIBuilder
 from .utils.fps_monitor import HeadlessFpsMonitor
-from .utils.ros_clock_publisher import IsaacRosClockPublisher
+from .utils.ros_clock_graph import IsaacRosClockGraph
 
 """
 This file serves as a basic template for the standard boilerplate operations
@@ -55,7 +55,7 @@ class Extension(omni.ext.IExt):
         self._apply_sensor_motion_bvh()
         self._fps_monitor = HeadlessFpsMonitor(self._config_loader)
         self._fps_monitor.start()
-        self._clock_publisher = IsaacRosClockPublisher(self._config_loader)
+        self._clock_publisher = IsaacRosClockGraph(self._config_loader)
         self._clock_publisher.start()
         self._spawner = Spawner(config=self._config_loader)
         self._ui_builder = UIBuilder(
@@ -260,6 +260,12 @@ class Extension(omni.ext.IExt):
     def _on_stage_event(self, event):
         """Handle stage events and forward to UI builder."""
         try:
+            try:
+                if self._clock_publisher:
+                    self._clock_publisher.on_stage_event(event)
+            except Exception as clock_error:
+                carb.log_error(f"ROS clock stage handler failed: {clock_error}")
+
             if self._ui_builder:
                 self._ui_builder.on_stage_event(event)
         except Exception as e:

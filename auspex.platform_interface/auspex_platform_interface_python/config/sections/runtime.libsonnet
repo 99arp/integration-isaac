@@ -40,10 +40,10 @@ function(settings)
       log_period_s: settings.performance_monitor_log_period_s,
       log_when_paused: true,
     },
-    ros_clock_publisher: {
-      enabled: settings.ros_clock_publisher_enabled,
+    ros_clock: {
+      enabled: settings.ros_clock_enabled,
+      graph_path: "/Graph/ROS_Clock",
       topic: "/clock",
-      node_name: "auspex_isaac_clock",
-      log_time_resets: true,
+      reset_on_stop: settings.ros_clock_reset_on_stop,
     },
   }
