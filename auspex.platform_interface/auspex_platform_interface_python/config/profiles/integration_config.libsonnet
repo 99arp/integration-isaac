@@ -32,12 +32,12 @@
 
   // Terrain source. false uses flat/generated terrain; true enables heightmap
   // terrain in terrain.libsonnet.
-  use_heightmap: true,
+  use_heightmap: false,
 
   // Drone RGB camera rate and resolution for all generated drone cameras.
-  camera_fps: 1,
-  camera_width: 400,
-  camera_height: 300,
+  camera_fps: 5,
+  camera_width: 640,
+  camera_height: 480,
 
   // Carter asset. null uses the extension default ROS2 Carter USD; movement
   // is owned by external ROS/Nav2.
@@ -90,14 +90,13 @@
   scene_cache_enabled: false,
 
   // true checks that the VASA/AERO Docker container is running before launch.
-  // Keep this true for auto_retry so the manager can wait cleanly for VASA.
+
   aero_require_container: true,
 
-  // Retry cadence for auto_retry. 0.0 timeout means keep retrying until launch,
+  // Retry  for auto_retry. 0.0 timeout means keep retrying until launch,
   // the drone is removed, or Isaac shuts down.
   aero_retry_interval_s: 2.0,
   aero_retry_timeout_s: 0.0,
-
   // ROS namespace and Webots-compatible agent names used by the facade nodes,
   // topics, and AUSPEX-KNOW documents.
   team_namespace: "chipgt",
