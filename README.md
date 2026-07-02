@@ -1,23 +1,18 @@
 # AUSPEX-ISAAC
 
-Isaac Sim extension bundle for the AUSPEX Platform Interface. It spawns PX4 multirotors defined in AirSim `settings.json`, attaches follow cameras, and can publish data over ROS2.
+Isaac Sim extension bundle for the AUSPEX Platform Interface.
 
-## Features
-- Spawn drones from AirSim `settings.json` (`PX4Multirotor` entries)
-- Auto-spawn on timeline play (configurable)
-- Follow cameras with optional graphical sensor publishing
-- PX4 MAVLink backend integration; optional ROS2 backend
-- Configurable via Isaac Sim extension settings
 
 ## Prerequisites
 - Isaac Sim with Python entry point exposed as `ISAAC_PYTHON`
-- AirSim `settings.json` with `PX4Multirotor` vehicles
+- Pegasus simulator installed
 - PX4 installation if running PX4 locally (optional)
 - ROS2 + `rclpy` if using ROS2 backend (optional)
-- ZeroMQ in the Isaac Sim Python environment:
-	```
-	$ISAAC_PYTHON -m pip install zmq
-	```
+- ot api key for terrain generation (optional, see `auspex.platform_interface/config/sections/terrain.libsonnet`)
+- px4 path in integration  config/profiles/integration_config.libsonnet set to your px4 installation path if running PX4 locally
+
+## Additional step: 
+1. This repo simplifies the  previous extension. The easiest way is to get rid of that extension and use this one.
 
 ## Install
 1) Add this repo to Isaac Sim's extension search path (via UI or kit config):
@@ -88,3 +83,6 @@ Auspex aero glue is in aero folder. Scripts.py contains the code to launch the a
 # YOLO 
 
 yolo has been trained using SDG with classes in data.yaml. 
+
+# NOTES:
+- For real terrain, we at least need to have 250m x 250m area to spawn the drones.

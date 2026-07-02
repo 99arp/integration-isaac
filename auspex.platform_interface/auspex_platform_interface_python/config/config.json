@@ -632,7 +632,7 @@
          "material_path": "/World/Looks/TerrainMaterial",
          "origin_alt": 0,
          "origin_is_center": false,
-         "ot_api_key": "68cf219537c227f22ffb6b94b9ba34f4",
+         "ot_api_key": "",
          "pixel_size_m": 1,
          "prim_path": "/World/Terrain",
          "river_width_m": 10,

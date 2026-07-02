@@ -1,4 +1,4 @@
-path: /home/qnc/Desktop/sdg/datasets/animals_10k
+path: /
 train: images/train
 val: images/val
 names:

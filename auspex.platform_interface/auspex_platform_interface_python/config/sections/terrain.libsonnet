@@ -22,7 +22,7 @@ function(settings)
     terrain_smooth_sigma_px: 1.6,
     ignore_heightmap: settings.terrain_ignore_heightmap,
     dem_type: "COP30",
-    ot_api_key: "68cf219537c227f22ffb6b94b9ba34f4",
+    ot_api_key: "", //add key here
     temp_output_dir: settings.cache_root,
     prim_path: "/World/Terrain",
     material_path: "/World/Looks/TerrainMaterial",

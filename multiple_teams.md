@@ -1,7 +1,7 @@
 # IsaacSim Extension Team Setup
 
 
-The extension has a simple job: read the `teams` list, spawn the requested UAVs
+The extension does the following: read the `teams` list, spawn the requested UAVs
 and Carters, and put every ROS topic under the right team namespace.
 
 For two ranger teams that means the extension should produce topics like:
@@ -139,7 +139,6 @@ ranger_1/irobot2
 - spawn each Carter at its configured position;
 - set the team-qualified ROS identifier;
 - keep native Carter odom, cmd_vel, and lidar topics intact;
-- publish the lidar static TF only when the profile asks for it.
 
 The Carter/Nav2 adapter lives on the ROS side.
 
@@ -147,3 +146,8 @@ The Carter/Nav2 adapter lives on the ROS side.
 
 Make sure generated ROS publishers use
 simulation time consistently.
+
+
+## Sim-Ready 
+
+Once everything has been spawned, the extension publishes `/world_manager/ready` to let the ROS side know it can start sending commands. Gating sim dependent nodes with this is probably a good idea.  UAV takeoff commands or UGV commands before this will be ignored. 

@@ -1,7 +1,7 @@
 # Auspex Platform Interface Configuration File
 # This YAML file provides configuration for the Auspex Platform Interface extension
 # Settings here will override the default values in extension.toml
-
+### LEGACY --- IGNORE
 # AirSim and PX4 Configuration
 airsim_settings: "~/Documents/AirSim/settings.json"
 px4_dir: "/home/qnc/PX4-Autopilot"
