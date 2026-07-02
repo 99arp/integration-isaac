@@ -3,13 +3,7 @@
 This note only covers the IsaacSim extension side. ROS launch fan-out, AMPLE,
 team JSONs, and oracle checkpoints live in the integration workspace.
 
-For the extension there should be one canonical branch and one canonical config
-path. Do not keep a separate "two drones" or "two teams" extension branch. Do
-not keep a legacy single-team compatibility path. One team and two teams should
-use the same `teams` list schema:
-
-- one team: `teams` has one entry;
-- two teams: `teams` has two entries.
+The extension agent configuration is the `teams` list schema.
 
 ## What the extension must generate
 
@@ -29,8 +23,7 @@ address robots as `/<team>/<agent>/...`.
 
 ## Config profile
 
-The active profile should describe teams explicitly. This is the only supported
-extension config path:
+The active profile should describe teams explicitly:
 
 ```jsonnet
 teams: [
@@ -51,24 +44,8 @@ teams: [
 ],
 ```
 
-For a single-team run, use the same shape with one entry:
-
-```jsonnet
-teams: [
-  {
-    name: "chipgt",
-    drone_agent_names: ["mini1"],
-    carter_agent_names: ["irobot2"],
-    drone_positions: [[3.0, 3.0, 0.0]],
-    carter_positions: [[3.0, 5.0, 0.0]],
-  },
-],
-```
-
-Do not keep separate top-level fields such as `team_namespace`,
-`drone_agent_names`, `carter_agent_names`, `drone_positions`, or
-`carter_positions` as an alternate path. Those values should come only from
-`teams`.
+Top-level agent namespace, name, and position fields should not exist outside
+`teams`. Those values come from each team entry.
 
 ## Settings flattening
 
@@ -115,7 +92,7 @@ With `uav_vehicle_id_base: 1`, two configured teams get UAV vehicle IDs `1` and
 ## ROS wiring
 
 `sections/ros_wiring.libsonnet` must build namespaces from the per-agent team
-name, not from a single global `settings.team_namespace`.
+name in `settings.drone_team_names` and `settings.carter_team_names`.
 
 Required generated UAV topics include:
 
@@ -145,23 +122,21 @@ publishes and consumes native Carter topics under the correct namespace.
 
 ## Carter behavior
 
-Do not add a heavy adapter in the extension for two teams. The extension should
-keep using the native ROS2 Carter USD behavior:
+Do not add a heavy adapter in the extension. The extension should keep using the
+native ROS2 Carter USD behavior:
 
 - spawn each Carter in the correct position;
 - set the per-team ROS namespace/identifier;
 - keep the native Carter odom/cmd_vel/lidar topics intact;
-- publish the lidar static TF only if the current single-team config already
-  does so.
+- publish the lidar static TF only when configured by the team profile.
 
 The ROS-side Carter/Nav2 bridge remains outside the extension.
 
 ## Clock
 
-Do not reintroduce a custom Python ROS clock publisher for this. Two-team
-support should keep the same IsaacSim clock ownership as the single-team setup.
-The extension-side requirement is only that all generated ROS publishers use
-simulation time consistently.
+Do not reintroduce a custom Python ROS clock publisher for this. The
+extension-side requirement is only that all generated ROS publishers use
+simulation time consistently with IsaacSim clock ownership.
 
 ## Validation
 
@@ -181,8 +156,7 @@ Check these values in the rendered output:
 - PX4 vehicle IDs `1` and `2`;
 - no generated `config/config.json` changes committed.
 
-The extension implementation should make these changes on the normal extension
-branch, not on a separate two-team branch:
+The extension implementation touches:
 
 - `config/profiles/integration_config.libsonnet`
 - `config/sections/settings.libsonnet`

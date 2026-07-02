@@ -96,8 +96,7 @@
   aero_retry_interval_s: 2.0,
   aero_retry_timeout_s: 0.0,
   // ROS namespaces, Webots-compatible agent names, and explicit local spawn
-  // positions. This is the only supported agent configuration path: one team is
-  // one entry, two teams are two entries.
+  // positions. Additional teams are represented as additional entries.
   teams: [
     {
       name: "chipgt",
