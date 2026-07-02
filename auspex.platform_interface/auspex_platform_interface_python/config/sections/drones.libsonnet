@@ -43,6 +43,7 @@ function(settings, placement)
   local drone(i) =
     local droneName = "Drone_" + std.toString(i);
     local agent = agent_name(settings.drone_agent_names, i, "drone_" + std.toString(i));
+    local team = agent_name(settings.drone_team_names, i, "team_" + std.toString(i));
     local spawn_position = indexed_or_null(settings.drone_positions, i);
     {
       name: droneName,
@@ -71,7 +72,7 @@ function(settings, placement)
         Height: settings.drone_camera_height,
         DepthLayers: settings.drone_depth_layers,
       },
-      aero_platform_id: settings.team_namespace + "_" + agent,
+      aero_platform_id: team + "_" + agent,
       min_clearance_m: settings.drone_min_clearance_m,
     } + field_if("position", spawn_position);
 

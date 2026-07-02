@@ -2,7 +2,7 @@ function(settings, droneConfigRaw, peopleRaw, cartersRaw)
   local agent_name(names, i, fallback) =
     if std.length(names) >= i then names[i - 1] else fallback;
 
-  local agent_ns(name) = settings.team_namespace + "/" + name;
+  local agent_ns(team, name) = team + "/" + name;
 
   local topic(ns, suffix) = "/" + ns + "/" + suffix;
 
@@ -36,7 +36,8 @@ function(settings, droneConfigRaw, peopleRaw, cartersRaw)
   {
     drones: [
       local agent = agent_name(settings.drone_agent_names, i, "drone_" + std.toString(i));
-      local ns = agent_ns(agent);
+      local team = agent_name(settings.drone_team_names, i, "team_" + std.toString(i));
+      local ns = agent_ns(team, agent);
       local topics = entity_topics(ns);
       droneConfigRaw.drones[i - 1] + {
         ros_topic_identifier: ns,
@@ -65,7 +66,8 @@ function(settings, droneConfigRaw, peopleRaw, cartersRaw)
 
     carters: [
       local agent = agent_name(settings.carter_agent_names, i, "irobot" + std.toString(i));
-      local ns = agent_ns(agent);
+      local team = agent_name(settings.carter_team_names, i, "team_" + std.toString(i));
+      local ns = agent_ns(team, agent);
       cartersRaw.carters[i - 1] + {
         ros_topic_identifier: ns,
       }

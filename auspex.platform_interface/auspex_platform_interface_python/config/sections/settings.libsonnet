@@ -1,12 +1,31 @@
 function(integration_config)
   local optional(name, fallback) =
     if std.objectHas(integration_config, name) then integration_config[name] else fallback;
+  local teams = integration_config.teams;
+  local drone_agent_names =
+    std.flattenArrays([team.drone_agent_names for team in teams]);
+  local carter_agent_names =
+    std.flattenArrays([team.carter_agent_names for team in teams]);
+  local drone_team_names =
+    std.flattenArrays([
+      [team.name for agent in team.drone_agent_names]
+      for team in teams
+    ]);
+  local carter_team_names =
+    std.flattenArrays([
+      [team.name for agent in team.carter_agent_names]
+      for team in teams
+    ]);
+  local drone_positions =
+    std.flattenArrays([team.drone_positions for team in teams]);
+  local carter_positions =
+    std.flattenArrays([team.carter_positions for team in teams]);
 
   {
     // Global counts and runtime basics.
-    num_drones: integration_config.num_drones,
+    num_drones: std.length(drone_agent_names),
     num_people: integration_config.num_people,
-    num_carters: integration_config.num_carters,
+    num_carters: std.length(carter_agent_names),
     physics_hz: integration_config.physics_hz,
     render_hz: integration_config.render_hz,
     render_quality: integration_config.render_quality,
@@ -56,9 +75,11 @@ function(integration_config)
     aero_require_container: optional("aero_require_container", true),
     aero_retry_interval_s: optional("aero_retry_interval_s", 2.0),
     aero_retry_timeout_s: optional("aero_retry_timeout_s", 0.0),
-    team_namespace: optional("team_namespace", "chipgt"),
-    drone_agent_names: optional("drone_agent_names", []),
-    carter_agent_names: optional("carter_agent_names", []),
+    teams: teams,
+    drone_team_names: drone_team_names,
+    carter_team_names: carter_team_names,
+    drone_agent_names: drone_agent_names,
+    carter_agent_names: carter_agent_names,
     uav_vehicle_id_base: optional("uav_vehicle_id_base", 1),
     drone_min_clearance_m: optional("drone_min_clearance_m", 1.0),
     static_animals_enabled: optional("static_animals_enabled", true),
@@ -111,8 +132,8 @@ function(integration_config)
     distant_light_disable_fog_interaction: false,
     dome_light_enabled: false,
     scene_cache_enabled: optional("scene_cache_enabled", true),
-    drone_positions: optional("drone_positions", null),
-    carter_positions: optional("carter_positions", null),
+    drone_positions: drone_positions,
+    carter_positions: carter_positions,
     object_positions: optional("object_positions", {}),
     animal_positions: optional("animal_positions", {}),
   }

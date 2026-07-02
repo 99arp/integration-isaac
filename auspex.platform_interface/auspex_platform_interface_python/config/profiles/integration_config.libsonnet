@@ -63,9 +63,7 @@
   render_quality: "low",
 
   // Static entity counts produced by the config sections.
-  num_drones: 1,
   num_people: 0,
-  num_carters: 1,
 
   // Conservative forest density: visible canopy with hard instance caps and no
   // grass/shrubs, keeping the UAV/Carter launch and navigation area clear.
@@ -97,18 +95,23 @@
   // the drone is removed, or Isaac shuts down.
   aero_retry_interval_s: 2.0,
   aero_retry_timeout_s: 0.0,
-  // ROS namespace and Webots-compatible agent names used by the facade nodes,
-  // topics, and AUSPEX-KNOW documents.
-  team_namespace: "chipgt",
-  drone_agent_names: ["mini1"],
-  carter_agent_names: ["irobot2"],
+  // ROS namespaces, Webots-compatible agent names, and explicit local spawn
+  // positions. This is the only supported agent configuration path: one team is
+  // one entry, two teams are two entries.
+  teams: [
+    {
+      name: "chipgt",
+      drone_agent_names: ["mini1"],
+      carter_agent_names: ["irobot2"],
+      drone_positions: [[3.0, 3.0, 0.0]],
+      carter_positions: [[3.0, 5.0, 0.0]],
+    },
+  ],
 
-  // Explicit local spawn positions in metres. Drone clearance is intentionally
-  // small but nonzero to avoid initial physics contact with the terrain.
-  drone_positions: [[3.0, 3.0, 0.0]],
+  // Drone clearance is intentionally small but nonzero to avoid initial physics
+  // contact with the terrain.
   drone_min_clearance_m: 0.5,
   drone_publish_pose_ros: true,
-  carter_positions: [[3.0, 5.0, 0.0]],
 
   // Static trap/objective prop positions. The ROS objective manager mirrors
   // these into AUSPEX-KNOW as fixed area_objectives.
