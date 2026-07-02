@@ -51,52 +51,7 @@ Isaac Sim extension bundle for the AUSPEX Platform Interface. It spawns PX4 mult
 
 
 
-# Notes
 
-1. gps_dev contains dev for gps scene
-2. dev contains ground plane. 
-
-
-# TODOS
-1. A follow me camera for a drone. 
-
-# Test light_side
-
-```
-
-Usage:
-    python test_light_side.py on
-    python test_light_side.py off
-
-import sys
-import time
-from pymavlink import mavutil
-
-# ── Parse argument ───────────────────────────────────────────────
-if len(sys.argv) != 2 or sys.argv[1].lower() not in ("on", "off"):
-    print(f"Usage: {sys.argv[0]} <on|off>")
-    sys.exit(1)
-
-action = sys.argv[1].lower()
-pwm_value = 2000 if action == "on" else 1000
-
-# ── Sideband test (PX4 NOT in the loop) ──────────────────────────
-# Talks directly to our backend's UDP port, no arming needed.
-SIDEBAND_PORT = 15541          # 15540 + vehicle_id (1)
-
-print(f"Connecting to sideband port {SIDEBAND_PORT} …")
-conn = mavutil.mavlink_connection(f"udpout:localhost:{SIDEBAND_PORT}")
-
-print(f"Sending LIGHT {action.upper()}  (servo ch9, PWM {pwm_value}) …")
-conn.mav.command_long_send(0, 0, 183, 0,  9, pwm_value,  0, 0, 0, 0, 0)
-print(f"→ Check Isaac Sim console for: [AuspexPX4Backend] Sideband light … → {action.upper()}")
-print(f"→ And: [DroneLight] … → {action.upper()}")
-time.sleep(3)
-
-print("\nDone.")
-
-
-```
 
 
 We need following libraries:
@@ -125,7 +80,11 @@ and extensions on isaacsim
 # Requirements: 
  Install requirements with pip install -r requirements.txt
 
- # For search area: 
- 1. in config.jsonnet: right now we define visible property of search area patches to be true. Set this to false so that it cannot be seen.   `visible: true` in line 371. 
- 2. To import this configuration in other programs (non-python) the easiest way to do so is by generating json file from jsonnet. To do that first: `sudo apt install jsonnet` and then `jsonnet config.jsonnet > config.json ` or `config.yaml`. Then use that file. 
- 3. In that file  ` config.json ` there is also example of concrete values of dynamically defined lat lon in jsonnet. The mental picture is that Jsonnet is the source  of truth used by IsaacSim. The corresponding Json can contains the same info and can be loaded into other toolchains that may not support jsonnet. 
+
+# AUSPEX AERO settings
+
+Auspex aero glue is in aero folder. Scripts.py contains the code to launch the aero process. perform changes here to change the way aero is launched. Read more in the multiple_teams.md file about how to configure multiple teams. 
+
+# YOLO 
+
+yolo has been trained using SDG with classes in data.yaml. 
